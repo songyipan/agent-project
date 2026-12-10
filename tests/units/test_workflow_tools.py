@@ -116,7 +116,8 @@ def identity(monkeypatch):
     monkeypatch.setattr(ontology_spec, "get_user_id", lambda: "ou_requester")
 
 
-def test_question_tool_starts_without_confirmation_and_uses_authenticated_user(server, workflow_config):
+@pytest.mark.parametrize("kind", ["single_select", "form"])
+def test_question_tool_starts_without_confirmation_and_uses_authenticated_user(server, workflow_config, kind):
     class Model(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
             return self
@@ -125,6 +126,12 @@ def test_question_tool_starts_without_confirmation_and_uses_authenticated_user(s
         "title": "选择方案", "description": "选择后继续准备方案",
         "options": [{"label": "方案 A", "value": "a"}],
     }
+    if kind == "form":
+        inputs = {
+            "title": "确认需求", "description": "填写后继续准备方案", "kind": "form",
+            "fields": [{"name": "customer", "label": "客户名称", "type": "text", "required": True}],
+            "submit_label": "确认需求",
+        }
     model = Model(responses=[
         AIMessage(content="", tool_calls=[{
             "id": "ask", "name": "run_workflow",

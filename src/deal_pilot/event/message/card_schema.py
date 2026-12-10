@@ -1,6 +1,9 @@
 from copy import deepcopy
+import html
+import re
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import BaseModel, Field, JsonValue, field_validator, model_validator
 
 from deal_pilot.event.message.status import CardStatus
 from deal_pilot.feishu.api import Card
@@ -11,6 +14,12 @@ CONTENT_ID = "answer"
 INTERACTION_ID = "interaction_form"
 INTERACTION_ERROR_ID = "interaction_error"
 SELECT_SUBMIT_ID = "submit_choice"
+FORM_SUBMIT_ID = "submit_form"
+
+
+def escape_card_text(text: str) -> str:
+    """将业务文字按纯文本展示，避免解释为 Markdown 或飞书标签。"""
+    return re.sub(r"([\\`*_{}\[\]()#+.!|~-])", r"\\\1", html.escape(text, quote=False))
 
 
 class ApprovalInteraction(BaseModel):
@@ -46,6 +55,76 @@ class SingleSelectInteraction(BaseModel):
         if len(values) != len(set(values)):
             raise ValueError("单选项的 value 不能重复")
         return options
+
+
+class FormField(BaseModel):
+    """表单字段定义；name 是提交结果的键，单选 default 使用选项 value。"""
+
+    name: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    type: Literal["text", "textarea", "single_select"]
+    required: bool = False
+    placeholder: str = ""
+    default: str | None = None
+    options: list[SelectOption] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_options(self) -> Self:
+        if not self.name.strip() or not self.label.strip():
+            raise ValueError("字段 name 和 label 不能是空白字符串")
+        if self.name in (INTERACTION_ID, FORM_SUBMIT_ID):
+            raise ValueError("字段 name 不能与表单或提交按钮名称重复")
+        if self.type == "single_select":
+            if not self.options:
+                raise ValueError("单选字段必须提供至少一个选项")
+            values = [option.value for option in self.options]
+            if any(not value.strip() for value in values):
+                raise ValueError("单选字段的选项 value 不能是空白字符串")
+            if len(values) != len(set(values)):
+                raise ValueError("单选字段的选项 value 不能重复")
+            if self.default is not None and self.default not in values:
+                raise ValueError("单选字段的 default 必须是已有选项的 value")
+        elif self.options:
+            raise ValueError("文本字段不能配置 options")
+        return self
+
+
+class FormInteraction(BaseModel):
+    """多个字段统一提交的表单契约。
+
+    约定按钮 action.value 携带 kind="form" 和 payload，填写结果由
+    action.form_value 按字段 name 返回；线程和中断标识由执行层补齐。
+    工作流回调依据服务端当前中断的字段定义校验提交内容：错误时保留输入并
+    展示提示，通过后展示提交结果，再由具体工作流转换为恢复命令。
+    """
+
+    fields: list[FormField] = Field(min_length=1)
+    submit_label: str = Field(default="提交", min_length=1)
+    payload: dict[str, JsonValue] = Field(default_factory=dict)
+
+    @field_validator("fields")
+    @classmethod
+    def validate_unique_names(cls, fields: list[FormField]) -> list[FormField]:
+        names = [field.name for field in fields]
+        if len(names) != len(set(names)):
+            raise ValueError("同一表单的字段 name 不能重复")
+        return fields
+
+    def validate_values(self, form: dict[str, JsonValue]) -> str | None:
+        """验证必填、字符串类型和选项范围，不改写用户输入或补回默认值。"""
+        if set(form) - {field.name for field in self.fields}:
+            return "提交内容包含未定义的字段，请重新填写。"
+        for field in self.fields:
+            value = form.get(field.name)
+            if value is not None and not isinstance(value, str):
+                return f"「{field.label}」必须填写文本。"
+            if value is None or not value.strip():
+                if field.required:
+                    return f"请填写「{field.label}」。"
+                continue
+            if field.type == "single_select" and value not in {option.value for option in field.options}:
+                return f"请为「{field.label}」选择有效选项。"
+        return None
 
 
 def create_card_json(*, content: str = "") -> dict[str, JsonValue]:
@@ -86,7 +165,7 @@ def create_card_json(*, content: str = "") -> dict[str, JsonValue]:
 
 async def append_interaction(
     card: Card,
-    interaction: ApprovalInteraction | SingleSelectInteraction,
+    interaction: ApprovalInteraction | SingleSelectInteraction | FormInteraction,
 ) -> None:
     """结束流式后，在正文后追加交互表单并交接下一次更新序号。
 
@@ -107,7 +186,7 @@ async def append_interaction(
 
 
 def _create_interaction_form(
-    interaction: ApprovalInteraction | SingleSelectInteraction,
+    interaction: ApprovalInteraction | SingleSelectInteraction | FormInteraction,
     *, update_sequence: int,
 ) -> dict[str, JsonValue]:
     """组装表单；业务参数随提交按钮回传，表单字段通过 name 标识。"""
@@ -133,6 +212,51 @@ def _create_interaction_form(
                     },
                 }],
             })
+    elif isinstance(interaction, FormInteraction):
+        for field in interaction.fields:
+            elements.append({
+                "tag": "markdown",
+                "content": escape_card_text(field.label) + ("（必填）" if field.required else ""),
+            })
+            component: dict[str, JsonValue] = {
+                "tag": "select_static" if field.type == "single_select" else "input",
+                "name": field.name,
+                "required": field.required,
+                "placeholder": {"tag": "plain_text", "content": field.placeholder},
+                "width": "fill",
+            }
+            if field.type == "single_select":
+                component["options"] = [
+                    {"text": {"tag": "plain_text", "content": option.label}, "value": option.value}
+                    for option in field.options
+                ]
+                if field.default is not None:
+                    component["initial_option"] = field.default
+            else:
+                component["input_type"] = "multiline_text" if field.type == "textarea" else "text"
+                if field.default is not None:
+                    component["default_value"] = field.default
+            elements.append(component)
+        elements.extend([
+            {"tag": "markdown", "element_id": INTERACTION_ERROR_ID, "content": " ", "text_size": "notation"},
+            {
+                "tag": "button",
+                "name": FORM_SUBMIT_ID,
+                "element_id": FORM_SUBMIT_ID,
+                "text": {"tag": "plain_text", "content": interaction.submit_label},
+                "type": "primary",
+                "form_action_type": "submit",
+                "behaviors": [{
+                    "type": "callback",
+                    "value": {
+                        "kind": "form",
+                        "fields": [field.model_dump(mode="json") for field in interaction.fields],
+                        "update_sequence": update_sequence,
+                        "payload": deepcopy(interaction.payload),
+                    },
+                }],
+            },
+        ])
     else:
         options: list[JsonValue] = [
             {

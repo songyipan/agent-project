@@ -24,6 +24,7 @@
 - `utils/run_agent.py` 提供 SDK 异步生成器：将可信业务入口的 user_id 签为短期 JWT，按用户和 Agent 复用固定线程并在 Server 排队执行，统一父、子 Agent 事件，返回共享 `AgentStatus` 与单次模型生成累计的 Markdown 快照（不跨生成拼接）；子 Agent 正文超过 200 字符时仅展示前 200 字符加省略号，主 Agent 不截断；同模块新增 `send_agent_message(agent_name, message, *, user_id, message_type="event")`，支持字符串或 Content Block 数组，通过飞书卡片发送指定 Agent 的状态和回复。`run_agent` 的 `message_type` 默认 `user`，来源类型写入 `additional_kwargs.type`。飞书 reply 只委托该函数并显式传 `user`；业务主动通知默认 `event`，身份和收件人都使用可信业务入口提供的 OpenID。已接入本体更新审核结果及 ask_user 用户决断通知，未接入定时调度，未做真实联调。`security` 验证 JWT 取得身份，仅保留身份验证和 owner/namespace 资源隔离，不再配置或判断操作权限；已移除模拟 token 和模拟权限查询，评测入口也改为签发 JWT；未接入生产用户中心。配置使用 `AGENT_SERVER_URL`、`AGENT_TOKEN_SECRET`、`AGENT_TOKEN_TTL_SECONDS`，详见 config/security/utils 指令。本地 SDK Mock、令牌及事件适配测试不代表真实 Server 联调。告警 Webhook 已验签并接收事件，尚未实现短信或邮件通知。
 - `graphs` 保存手工构建的普通 LangGraph 图，不存放通过 LangChain 或 Deep Agents 创建的 Agent 图；当前包含清理图、飞书文档索引图、本体更新图和 ask_user 用户询问图。`ontology_update` 的审核及更新逻辑不依赖 AI，审核结果通知通过 main_agent 生成。初始化时按三个 OpenID 读取发起人、FDE 和主管的飞书用户资料并保存到状态，审核中断携带三份资料；依次执行 FDE 和主管审核，默认不跳过，显式启用本人免审时仅跳过与发起人 OpenID 相同的步骤，审核完成后执行 SPARQL 更新，服务入口复用 Langfuse 追踪包装。通过 workflow 执行入口可发送或复用中断交互卡片，直接调用 Server 图不发送审核交互卡片。审核结果由节点安排本进程后台任务调用 `send_agent_message` 通知，发送不阻塞审核，异常记日志且不阻止后续流程，服务重启不自动补发。FDE 结果发给申请人，主管结果发给 FDE 和申请人，同一次结果按 OpenID 去重。审核回调已核验处理人及当前中断后接入恢复，真实链路待联调。调度计划由外部服务管理，代码中没有自动注册定时计划的逻辑。
 
+- `event/message/card_schema.py` 统一定义审批、单选和通用表单契约，新增 `FormField` 和 `FormInteraction`，支持描述文本、多行文本和单选组成的多字段表单，已纳入 `WorkflowCardConfig.interaction`。已接入卡片生成、填写校验、错误提示、结果展示及工作流恢复。工作流按服务端当前中断的表单定义校验，并在任何卡片更新前核验操作人。普通表单只展示结果。本地 Mock 链路通过，未做真实飞书联调。详见 `src/deal_pilot/graphs/workflow/AGENTS.md`。
 
 ## 架构与目录导航
 
@@ -46,7 +47,7 @@
 | `src/deal_pilot/graphs` | 手工构建的普通 LangGraph 图及其入口 |
 | `src/deal_pilot/graphs/workflow` | 工作流契约、注册和 SDK 执行入口；启动时写入标题、描述及关联用户，列表按当前用户和创建时间倒序分页，按线程 ID 查询状态不做用户隔离 |
 | `src/deal_pilot/graphs/feishu_doc_index` | 飞书目录分批扇出与统计；单文档子图负责版本比较、解析切片、Milvus 写入和旧版本实体清理 |
-| `src/deal_pilot/graphs/ask_user` | 单节点非阻塞询问：独立线程中断，单选强制自定义或同意/拒绝，用户决断后后台通知当前用户的 main_agent；无需启动前二次确认，已注册服务与工作流目录，未做真实联调 |
+| `src/deal_pilot/graphs/ask_user` | 单节点非阻塞询问：独立线程中断，支持多字段表单、强制自定义的单选或同意/拒绝，用户提交后后台通知当前用户的 main_agent；无需启动前二次确认，已注册服务与工作流目录，未做真实联调 |
 | `src/deal_pilot/graphs/ontology_update` | 初始化发起人、FDE、主管资料，依次进行 FDE、主管审核，并记录等待审核及通过/拒绝结果；支持可选本人免审，再异步执行 SPARQL 更新，复用 Langfuse 追踪 |
 | `src/deal_pilot/feishu` | 官方 SDK 接入、按 OpenID 查询用户信息、知识空间/节点/Docx 读取、文档图片和消息资源下载、用户/群文本及卡片操作与长连接事件监听；Token 由 SDK 管理 |
 | `src/deal_pilot/rag/structure/feishu_doc` | 异步构树、原始关系校验、标题归组、内容及元数据提取、树形字典导出与还原；完整树构建后串行调用图片处理占位函数；提供 Data URL、私有图片上传及上下文辅助函数，尚未接入模型识图 |

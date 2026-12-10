@@ -3,9 +3,9 @@
 from collections.abc import Awaitable, Callable
 
 from langgraph_sdk.schema import Command
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, field_validator
 
-from deal_pilot.event.message.card_schema import ApprovalInteraction, SingleSelectInteraction
+from deal_pilot.event.message.card_schema import ApprovalInteraction, FormInteraction, SingleSelectInteraction
 from deal_pilot.feishu.event import FeishuEvent
 
 
@@ -18,8 +18,16 @@ class WorkflowCardConfig(BaseModel):
     """顶部状态栏文案，样式由通用卡片生成逻辑统一处理。"""
     content: str = Field(min_length=1)
     """Markdown 正文，包含业务说明和必要的审核材料。"""
-    interaction: ApprovalInteraction | SingleSelectInteraction
-    """复用现有审批或单选表单；线程及中断关联信息由执行层补充。"""
+    interaction: ApprovalInteraction | SingleSelectInteraction | FormInteraction
+    """审批、单选或通用表单；线程及中断关联信息由执行层补充。"""
+
+    @field_validator("interaction", mode="before")
+    @classmethod
+    def validate_form_interaction(cls, value: object) -> object:
+        # 防止非法表单字典因联合类型回退，被解析成仅含 payload 的审批配置。
+        if isinstance(value, dict) and ("fields" in value or "submit_label" in value):
+            return FormInteraction.model_validate(value)
+        return value
 
 
 class WorkflowSpec(BaseModel):
@@ -58,4 +66,6 @@ class WorkflowSpec(BaseModel):
     """将卡片事件转为 SDK 恢复命令；同步、无 I/O、不修改事件，非法内容抛 ValueError。
 
     调用方负责核验操作人及待处理中断，本函数不执行恢复。
+    通用表单从 action.form_value 读取字段值；业务输入错误抛 ValueError，
+    卡片回调将其显示在表单内并允许重提。配置和服务错误不要转换成 ValueError。
     """

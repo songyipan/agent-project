@@ -5,10 +5,10 @@
 - `../listener.py` 注册 `card.action.trigger` → `card_handler.py:card_handler`；本目录不启动连接或配置飞书订阅。
 - 接收 `FeishuEvent`，从可信长连接 payload 的 `event.operator.open_id` 确定操作人，缺失或为空时报 ValueError；不使用 action.value、表单或原群聊中的身份字段确定审核权限。
 - `card_handler` 将同一个完整 FeishuEvent 依次传给 validation.validate_callback、update.update_card、handle_business；各函数直接读取 event.payload，不转换为 SDK 对象，保留 header、event_id 和未知扩展字段，便于后续业务验证。验证返回 None 时继续成功更新和业务处理；返回错误字符串时，handler await update.update_error(event, error) 后结束。更新异常直接传播，不执行后续业务。
-- `validation.py:validate_callback` 先对 kind=single_select 且 allow_custom=True 的交互检查至少一项非空：choice 或去除首尾空白后的 custom_text。两者皆空时返回错误字符串“请至少选择一个选项，或填写自定义内容。”；通过或无需该项验证时返回 None。随后验证工作流回调；普通卡片不查询 Server。旧参数缺少 allow_custom 时按 form_value 是否含 custom_text 判断。
-- `get_workflow_context` 从 action.value.payload 读取 workflow_name/thread_id/interrupt_id；完全没有关联字段表示普通卡片，部分缺失或名称未注册则抛 ValueError。`_validate_workflow_callback` 通过 workflow 的共享客户端查询 threads.get，要求 metadata.workflow_name 匹配、线程处于 interrupted、目标中断仍存在；用该中断的 spec.build_card 返回的 open_id 与可信 operator.open_id 比较，再调用 build_command 校验提交值。权限不符抛 PermissionError，其余非法关联/过期中断抛 ValueError，服务错误原样传播；这些错误发生在卡片更新前，暂不展示审批错误提示。查询与恢复不是原子操作，不保证并发幂等。
+- `validation.py:validate_callback` 对工作流先核验当前中断及处理人，再检查填写内容；普通卡片不查询 Server。对 kind=single_select 且 allow_custom=True 的交互检查至少一项非空：choice 或去除首尾空白后的 custom_text。两者皆空时返回错误字符串“请至少选择一个选项，或填写自定义内容。”；通过或无需该项验证时返回 None。旧参数缺少 allow_custom 时按 form_value 是否含 custom_text 判断。
+- `get_workflow_context` 从 action.value.payload 读取 workflow_name/thread_id/interrupt_id；完全没有关联字段表示普通卡片，部分缺失或名称未注册则抛 ValueError。`_validate_workflow_callback` 通过 workflow 的共享客户端查询 threads.get，要求 metadata.workflow_name 匹配、线程处于 interrupted、目标中断仍存在；用该中断的 spec.build_card 返回的 open_id 与可信 operator.open_id 比较，再检查填写内容并调用 build_command 校验提交值；通用表单的业务 ValueError 返回错误字符串，保留表单供重提，其余异常传播。权限不符抛 PermissionError，其余非法关联/过期中断抛 ValueError，服务错误原样传播；这些错误发生在卡片更新前，暂不展示审批错误提示。查询与恢复不是原子操作，不保证并发幂等。
 - `update.py:update_card` 对 approval 读取 decision，显示绿色“✓ 已同意”或红色“✗ 已拒绝”，使用 Markdown 的 font 标签设置颜色；对 single_select 优先采用允许填写的非空 custom_text，否则展示 choice 的原始值。使用 context.open_message_id 调用 CardAPI.id_from_message，再以 action.value.update_sequence 调用 update_element，将固定 interaction_form 组件替换为 Markdown 结果文字，保留正文和其他组件；用户结果中的 Markdown/HTML 特殊字符转义后显示。
-- `update.py:update_error(event, error)` 当前针对单选表单，使用 CardAPI.batch_update 一次请求局部更新 interaction_error 的红色文字和 submit_choice 按钮的 behaviors，将回传 update_sequence 加一；其他回传参数保留。不替换输入组件或整个表单，不修改共享 FeishuEvent，不发送单独文本消息。提示区位于输入内容下方、提交按钮上方；审批错误展示暂未实现。
+- `update.py:update_error(event, error)` 支持单选和通用表单，使用 CardAPI.batch_update 一次请求局部更新 interaction_error 的红色文字和提交按钮的 behaviors（单选 submit_choice，通用表单 submit_form），将回传 update_sequence 加一；其他回传参数保留。不替换输入组件或整个表单，不修改共享 FeishuEvent，不发送单独文本消息。提示区位于输入内容下方、提交按钮上方；审批错误展示暂未实现。
 - `handle_business(event)` 接收已验证并更新卡片后的完整事件：工作流卡片调用 resume_workflow(workflow_name, thread_id, event)，普通卡片直接返回。不再发送 JSON 回显，不修改事件；恢复入口内部通过 Spec 转换命令并安排后台执行，返回不代表恢复完成。不要绕过 card_handler 的审核验证直接使用此函数。
 - 目标：完成一次交互后的验证和结果展示。选定方案：生成端先 finish，再追加带预留 update_sequence 的表单；回调用该序号显示错误并交接下次序号，或在通过后替换表单。原因：Notebook 和服务不能共享 Card 对象，此阶段不增加持久存储。实现状态：本地 Mock 测试及类型检查通过，未进行真实飞书联调。
 
@@ -26,4 +26,11 @@
 - `.venv/bin/pyright --pythonpath .venv/bin/python src/deal_pilot/event/card src/deal_pilot/event/listener.py`。
 - 不启动真实连接或发送消息；后台订阅、权限和实际投递由真实环境另行验证。
 
-- ask_user 的两种卡片均复用此回调链路；回调本身不调用 Agent，工作流恢复节点安排后续通知。tests/units/test_ask_user.py 覆盖真实表单到恢复、非法用户/过期中断、空单选提示及自定义优先；外部服务 Mock。
+- ask_user 的三种卡片均复用此回调链路；回调本身不调用 Agent，工作流恢复节点安排后续通知。tests/units/test_ask_user.py 覆盖真实表单到恢复、非法用户/过期中断、空单选提示及自定义优先；外部服务 Mock。
+
+## 通用表单回调
+
+- kind="form" 通过 read_form_submission 读取回传 fields 和 form_value；普通卡片按回传规格做填写校验和展示，不执行工作流业务。工作流先核验线程、中断和操作人，再要求交互类型匹配、回传字段定义与 spec.build_card 的 FormInteraction.fields 一致；篡改字段、标签或必填标记均直接报错，不写错误区。
+- FormInteraction.validate_values 使用当前中断的字段定义：拒绝未知字段、非字符串值、必填空值（含全空白）及不在 options 中的非空单选值。选填可以省略、为 None 或空字符串；不修改原事件、不裁剪文本、不补回默认值。填写错误返回提示，handler 更新错误区和提交序号后结束；build_command 的业务 ValueError 同样内联显示，配置/服务异常不可包装为业务 ValueError。
+- update_card 对通用表单按字段顺序展示 label 与用户值；单选展示选项 label，选填为空显示“未填写”。文本和标签统一经 escape_card_text 转义，保留多行内容。更新成功后再按原事件调用 resume_workflow；更新失败不恢复。
+- 表单测试覆盖字段映射/预填、空值和类型/选项/未知字段校验、连续错误后成功的序号交接、结果转义、业务校验错误重提、未授权/过期/篡改规格拦截，以及 SDK 恢复命令。仅 Mock 网络边界，未验证真实飞书和 Server 链路。

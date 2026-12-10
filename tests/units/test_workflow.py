@@ -12,7 +12,7 @@ import pytest
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr, ValidationError
 
-from deal_pilot.event.message.card_schema import CONTENT_ID, STATUS_ID, SelectOption, SingleSelectInteraction
+from deal_pilot.event.message.card_schema import CONTENT_ID, STATUS_ID, FormField, FormInteraction, SelectOption, SingleSelectInteraction
 from deal_pilot.feishu.api import Card, CardAPI
 from deal_pilot.feishu.event import FeishuEvent
 from deal_pilot.graphs.ontology_update.spec import build_card, build_command, convert_agent_input, get_related_open_ids, spec, validate_agent_input, validate_input
@@ -236,6 +236,103 @@ def test_command_builder_rejects_invalid_callback(value, error):
 def test_command_builder_rejects_wrong_event_or_missing_action(event_type, payload):
     with pytest.raises(ValueError):
         spec.build_command(FeishuEvent(event_type, "event-1", payload))
+
+
+def test_form_card_config_round_trip():
+    interaction = FormInteraction(fields=[
+        FormField(name="customer", label="客户名称", type="text", required=True, default="某某科技"),
+        FormField(name="requirements", label="需求说明", type="textarea"),
+        FormField(name="product", label="产品", type="single_select",
+                  options=[SelectOption(label="训推一体机", value="training")], default="training"),
+    ])
+    config = WorkflowCardConfig(
+        open_id="ou_user", status="等待填写", content="请确认需求", interaction=interaction,
+    )
+    restored = WorkflowCardConfig.model_validate_json(config.model_dump_json())
+    assert isinstance(restored.interaction, FormInteraction)
+    assert restored == config
+    assert [field.name for field in restored.interaction.fields] == ["customer", "requirements", "product"]
+    assert restored.interaction.submit_label == "提交"
+
+
+@pytest.mark.parametrize("interaction", [
+    {"fields": []},
+    {"fields": [{"name": "x", "label": "X", "type": "number"}]},
+    {"fields": [{"name": "x", "label": "X", "type": "text"}] * 2},
+    {"fields": [{"name": "x", "label": "X", "type": "single_select"}]},
+    {"fields": [{"name": "x", "label": "X", "type": "single_select",
+                 "options": [{"label": "A", "value": "a"}] * 2}]},
+    {"fields": [{"name": "x", "label": "X", "type": "single_select",
+                 "options": [{"label": "A", "value": "a"}], "default": "b"}]},
+    {"fields": [{"name": "x", "label": "X", "type": "text",
+                 "options": [{"label": "A", "value": "a"}]}]},
+    {"submit_label": "提交"},
+])
+def test_invalid_form_does_not_fall_back_to_approval(interaction):
+    with pytest.raises(ValidationError):
+        WorkflowCardConfig.model_validate({
+            "open_id": "ou_user", "status": "等待填写", "content": "请确认需求",
+            "interaction": interaction,
+        })
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+def test_form_workflow_sends_and_resumes_with_submitted_fields(client_setup, card_api, monkeypatch, reuse):
+    handler = importlib.import_module("deal_pilot.event.card.card_handler")
+    factory, _ = client_setup
+    factory.server.result = {"__interrupt__": [INTERRUPT]}
+    config = WorkflowCardConfig(
+        open_id="ou_fde", status="等待填写", content="请确认需求",
+        interaction=FormInteraction(fields=[
+            FormField(name="customer", label="客户名称", type="text", required=True),
+            FormField(name="notes", label="补充说明", type="textarea"),
+            FormField(name="product", label="产品", type="single_select", required=True,
+                      options=[SelectOption(label="训推一体机", value="training")]),
+        ]),
+    )
+    monkeypatch.setattr(spec, "build_card", lambda value: config)
+    build = Mock(side_effect=lambda event: {"resume": {
+        "review-1": deepcopy(event.payload["event"]["action"]["form_value"]),
+    }})
+    monkeypatch.setattr(spec, "build_command", build)
+    card = Card("existing-card", sequence=10) if reuse else None
+    values = {"customer": "某某科技", "notes": "第一行\n第二行", "product": "training"}
+
+    async def run():
+        await workflow_module._execute_workflow_run(
+            "ontology_update", "existing-thread", input=INPUT, card=card,
+        )
+        form = card_api.add_elements.await_args.args[1][1]
+        callback = form["elements"][-1]["behaviors"][0]["value"]
+        assert callback["kind"] == "form"
+        assert callback["payload"] == {
+            "workflow_name": "ontology_update", "thread_id": "existing-thread", "interrupt_id": "review-1",
+        }
+        assert config.interaction.payload == {}
+        event = FeishuEvent("card.action.trigger", "event-1", {"event": {
+            "operator": {"open_id": "ou_fde"},
+            "context": {"open_message_id": "om_card"},
+            "action": {"value": callback, "form_value": values},
+        }})
+        snapshot = deepcopy(event.payload)
+        factory.server.result = {"status": "completed"}
+        await handler.card_handler(event)
+        await asyncio.gather(*_workflow_tasks())
+        assert event.payload == snapshot
+        assert card_api.update_element.await_args.kwargs["sequence"] == callback["update_sequence"]
+
+    asyncio.run(run())
+    if reuse:
+        card_api.create.assert_not_awaited()
+        assert card.sequence == 14
+    else:
+        card_api.create.assert_awaited_once()
+        card_api.send_card.assert_awaited_once()
+    assert build.call_count == 2  # 提交校验及实际恢复转换各一次。
+    content = card_api.update_element.await_args.args[2]["content"]
+    assert "客户名称：某某科技" in content
+    assert "产品：训推一体机" in content
+    assert json.loads(factory.server.requests[-1].content)["command"] == {"resume": {"review-1": values}}
 
 
 def test_card_config_preserves_single_select_settings():

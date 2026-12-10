@@ -5,7 +5,7 @@
 - 上层 `../listener.py` 注册 `im.message.receive_v1`，调用 `message_handler.py:message_handler`；本目录不启动监听或配置远程订阅。
 - `message_handler.py` 从原始事件读取可信发送者 `sender_id.open_id`、message_id、message_type 和 content；依次调用 `content.parse_message`、`attachments.save_attachments`、`content.build_content_blocks`，最后 await `reply(open_id, blocks)`。
 - `card_schema.py` 定义 `STATUS_ID = "status"`、`CONTENT_ID = "answer"` 和 `create_card_json(*, content="")`：JSON 2.0、fill 宽度、16px 内边距；初始为灰色小字号“正在处理…”状态行，经分隔线连接正常字号空 Markdown 正文（以空格占位），不包含交互区。该函数只生成 JSON；组件 ID 必须与更新目标一致。
-- `append_interaction(card, interaction)` 为异步接口，接收已有 Card 和审批/单选配置，调用 Card.add_elements，在 CONTENT_ID 正文组件后追加分隔线和表单，保留已有正文和状态。要求卡片包含该正文 ID，同一卡片由调用方保证只追加一次；先 await card.finish()，然后追加表单，并在按钮 value 中携带 update_sequence=追加完成序号+1。表单使用固定 element_id="interaction_form"。调用前必须完成并等待其他卡片更新；调用后生成端不能再更新或 finish，此后由回调使用该序号更新错误提示并刷新提交序号，或在验证通过后替换表单。SDK 锁、序号及异常传播复用 Card；不支持并发追加或跨进程持续更新。
+- `append_interaction(card, interaction)` 为异步接口，接收已有 Card 和审批、单选或通用表单配置，调用 Card.add_elements，在 CONTENT_ID 正文组件后追加分隔线和表单，保留已有正文和状态。要求卡片包含该正文 ID，同一卡片由调用方保证只追加一次；先 await card.finish()，然后追加表单，并在按钮 value 中携带 update_sequence=追加完成序号+1。表单使用固定 element_id="interaction_form"。调用前必须完成并等待其他卡片更新；调用后生成端不能再更新或 finish，此后由回调使用该序号更新错误提示并刷新提交序号，或在验证通过后替换表单。SDK 锁、序号及异常传播复用 Card；不支持并发追加或跨进程持续更新。
 - `status.py` 直接复用 `utils/run_agent.py` 中的 `AgentStatus(StrEnum)`，不再定义 Literal 别名或另一份状态枚举。普通类 `CardStatus(status_type: AgentStatus, payload=None)` 保存状态类型和浅拷贝的载荷（默认独立空字典），通过 `get_text()` 的固定模板生成展示文本，无需传入文案。调用工具读取 `tool_name`，失败读取 `reason`；仅展示去除首尾空白后的非空字符串，缺失或类型不符时使用通用状态文案。调用方应传入适合用户阅读的原因，其他载荷字段不自动展示。卡片配置和回复过程共用此类生成状态文案。
 - `reply.py:reply(receive_id, receive_text)` 接受字符串或内容块列表并原样传递，只调用 `utils/run_agent.py:send_agent_message("main_agent", receive_text, user_id=receive_id, message_type="user")`。卡片投递、流式刷新与收尾由该共用函数负责，契约见 `../../utils/AGENTS.md`。
 - `__init__.py` 为空，没有导入时执行逻辑。旧入口 `event/message_handler.py` 已移除。
@@ -29,3 +29,14 @@
 
 - `tests/units/test_card_schema.py` 用假 Card 验证默认卡片不含交互区、审批与自定义单选的表单结构、payload 深拷贝、finish 后再追加，以及预留的回调序号。`tests/units/test_card_interaction.py` 使用真实 Card 对象并 Mock 底层 API，覆盖自定义单选输入、结果替换以及 finish、追加、回调的序号交接。未发送真实卡片，未验证飞书客户端动态追加、表单替换或真实回调。
 - `tests/units/test_message_reply.py` Mock Card 与 run_agent，验证 reply 的 main_agent/user 参数，以及主动通知的指定 Agent、OpenID、默认 event、字符串和内容块原样传递、空初始卡片、突发片段合并、慢卡片请求不阻塞流读取、周期状态刷新、跨生成正文替换、清空正文、最终提交顺序、失败、取消及收尾。`test_run_agent.py` 覆盖 SDK 输出适配和 CardStatus 文案。未发送真实消息，未验证真实订阅、卡片渲染速度或服务生命周期。`tests/units/test_message_attachments.py` 覆盖独立资源、post 正文与 files、重复资源去重、原名保留和安全唯一路径、用户卷映射、纯文字不访问沙箱、仅附件，以及失败时不调用 Agent。
+
+## 通用表单契约
+
+- `card_schema.py` 统一定义审批、单选和通用表单三类交互契约。`FormField` 和 `FormInteraction` 由工作流的 `WorkflowCardConfig` 引用，卡片模块不依赖工作流模块。
+- `FormInteraction.fields` 至少包含一个字段，按列表顺序展示且 name 唯一。`submit_label` 默认为“提交”且非空，payload 默认为独立空字典。
+- `FormField` 的 `name`、`label` 为非空字符串；`type` 必填，限定 text、textarea、single_select；`required=False`、`placeholder=""`、`default=None`、`options=[]`。初始值为字符串或 None；None 表示不预填，required 不要求提供初始值。文本字段不能配置非空 options；单选必须有选项，复用 `SelectOption`，value 唯一，非 None 的 default 必须匹配某个 value。
+- 字段 name 和 label 不能是空白字符串，name 不能使用 `interaction_form` 或 `submit_form`。单选 value 不允许全空白。
+- 表单按字段顺序生成标签和组件。text 和 textarea 使用 input，single_select 使用 select_static。未提供 default 时不预填。提交按钮 name 为 `submit_form`，文本使用 `submit_label`。`action.value` 包含 `kind="form"`、字段定义、`update_sequence` 和深拷贝 payload。用户填写值由 `action.form_value` 按 name 返回。
+- `FormInteraction.validate_values` 检查必填、文本类型、未知字段及选项范围，返回首个错误字符串或 None，不改写输入、不补回默认值。卡片回调与 ask_user 节点直接恢复共用此校验。
+- 通用表单与单选共用 `interaction_error` 提示区。错误时只更新提示及按钮回传序号，保留输入；通过后按字段顺序显示 label 与文本或选项 label，未填可选项显示“未填写”。提交校验见 `../card/AGENTS.md`，工作流接入见 `../../graphs/workflow/AGENTS.md`。
+- 本地 Mock 验证配置、组件生成、初始值、错误重提、结果转义与工作流恢复。未发送真实表单，实际飞书客户端展示和保留输入行为待联调。

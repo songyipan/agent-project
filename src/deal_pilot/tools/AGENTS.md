@@ -61,4 +61,4 @@
 
 Deploy 修改运行 `tests/intergrations/test_deploy.py` 的相关场景，启用条件见根目录指令；参数 schema 可单独本地验证。测试使用独立随机桶和无持久卷沙箱，不能替换为生产资源。改变部署语义时同步 schema、docstring、测试契约与本文件；测试不覆盖完整 LLM 工具选择或 Agent Server 鉴权。
 
-- ask_user 工作流的 Agent 输入为 title、description、kind（默认 single_select）和 options。单选至少一个选项且程序强制自定义，approval 仅同意/拒绝。禁止内部身份、通知目标或 allow_custom 字段；转换契约只读取当前认证用户，不读取 Nacos。结果通过后台 event 通知 main_agent，调用方可结束当前轮次，不等待或轮询；工具代码仍不包含具体工作流分支。`tests/units/test_workflow_tools.py` 增加真实 create_agent 和假模型驱动启动与认证身份的 Mock 验证，不能证明真实模型遵循 Skill。
+- ask_user 工作流的 Agent 输入为 title、description、kind（默认 single_select）、options、fields 和 submit_label。单选至少一个选项且程序强制自定义，approval 仅同意/拒绝。form 使用 fields 生成多字段表单，submit_label 默认“提交”，填写结果为 `answer.values`。禁止内部身份、通知目标或 allow_custom 字段；转换契约只读取当前认证用户，不读取 Nacos。结果通过后台 event 通知 main_agent，调用方可结束当前轮次，不等待或轮询；工具代码仍不包含具体工作流分支。`tests/units/test_workflow_tools.py` 增加真实 create_agent 和假模型驱动启动与认证身份的 Mock 验证，不能证明真实模型遵循 Skill。

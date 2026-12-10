@@ -3,6 +3,7 @@
 import asyncio
 import importlib
 import json
+from copy import deepcopy
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,8 +11,9 @@ import pytest
 from deal_pilot.event.card.validation import validate_callback
 from deal_pilot.event.card.update import update_card, update_error
 from deal_pilot.event.message.card_schema import (
-    INTERACTION_ERROR_ID, INTERACTION_ID, SELECT_SUBMIT_ID,
-    ApprovalInteraction, SingleSelectInteraction, SelectOption, append_interaction,
+    FORM_SUBMIT_ID, INTERACTION_ERROR_ID, INTERACTION_ID, SELECT_SUBMIT_ID,
+    ApprovalInteraction, FormField, FormInteraction, SingleSelectInteraction, SelectOption, append_interaction,
+    _create_interaction_form,
 )
 from deal_pilot.feishu.api import Card, CardAPI, MessageAPI
 from deal_pilot.feishu.event.models import FeishuEvent, decode_event
@@ -304,3 +306,113 @@ def test_error_sequence_exhaustion_does_not_send(monkeypatch):
     with pytest.raises(ValueError, match="update_sequence"):
         asyncio.run(update_error(event, "请补填"))
     convert.assert_not_awaited()
+
+
+@pytest.fixture
+def form_interaction():
+    return FormInteraction(
+        fields=[
+            FormField(name="customer", label="客户名称", type="text", required=True,
+                      default="某某科技", placeholder="请输入客户名称"),
+            FormField(name="notes", label="补充说明", type="textarea", default="已有说明"),
+            FormField(name="product", label="产品", type="single_select", required=True,
+                      options=[SelectOption(label="训推一体机", value="training")], default="training"),
+        ],
+        submit_label="确认需求", payload={"business": {"id": "test"}},
+    )
+
+
+def test_form_renders_fields_defaults_and_submit_metadata(form_interaction):
+    snapshot = form_interaction.model_dump()
+    form = _create_interaction_form(form_interaction, update_sequence=8)
+    elements = form["elements"]
+    assert form["tag"] == "form"
+    assert elements[0]["content"] == "客户名称（必填）"
+    fields = [item for item in elements if item["tag"] in ("input", "select_static")]
+    assert [item["name"] for item in fields] == ["customer", "notes", "product"]
+    assert fields[0]["input_type"] == "text"
+    assert fields[0]["default_value"] == "某某科技"
+    assert fields[0]["required"] is True
+    assert fields[0]["placeholder"]["content"] == "请输入客户名称"
+    assert fields[1]["input_type"] == "multiline_text"
+    assert fields[1]["required"] is False
+    assert fields[2]["initial_option"] == "training"
+    assert fields[2]["options"] == [{"text": {"tag": "plain_text", "content": "训推一体机"}, "value": "training"}]
+    assert elements[-2]["element_id"] == INTERACTION_ERROR_ID
+    button = elements[-1]
+    assert button["element_id"] == FORM_SUBMIT_ID
+    assert button["form_action_type"] == "submit"
+    assert button["text"]["content"] == "确认需求"
+    value = button["behaviors"][0]["value"]
+    assert value["kind"] == "form"
+    assert value["fields"] == snapshot["fields"]
+    assert value["update_sequence"] == 8
+    value["payload"]["business"]["id"] = "changed"
+    value["fields"][0]["label"] = "changed"
+    assert form_interaction.model_dump() == snapshot
+
+
+@pytest.mark.parametrize("values, error", [
+    ({}, "客户名称"),
+    ({"customer": "  ", "product": "training"}, "客户名称"),
+    ({"customer": "客户", "product": "other"}, "有效选项"),
+    ({"customer": "客户", "product": ["training"]}, "文本"),
+    ({"customer": "客户", "product": "training", "notes": False}, "文本"),
+    ({"customer": "客户", "product": "training", "extra": "不允许"}, "未定义"),
+    ({"customer": "客户", "product": "training"}, None),
+    ({"customer": "客户", "product": "training", "notes": None}, None),
+])
+def test_form_submission_validation(form_interaction, values, error):
+    value = _create_interaction_form(form_interaction, update_sequence=8)["elements"][-1]["behaviors"][0]["value"]
+    event = make_event({"action": {"value": value, "form_value": values}})
+    snapshot = deepcopy(event.payload)
+    actual = asyncio.run(validate_callback(event))
+    assert actual is None if error is None else error in actual
+    assert event.payload == snapshot
+
+
+def test_form_error_retry_then_result_preserves_inputs(monkeypatch, form_interaction):
+    batch, update = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(CardAPI, "id_from_message", AsyncMock(return_value="card-id"))
+    monkeypatch.setattr(CardAPI, "batch_update", batch)
+    monkeypatch.setattr(CardAPI, "update_element", update)
+    value = _create_interaction_form(form_interaction, update_sequence=8)["elements"][-1]["behaviors"][0]["value"]
+
+    async def run():
+        nonlocal value
+        for sequence in (8, 9):
+            event = make_event({
+                "operator": {"open_id": "ou_operator"}, "context": {"open_message_id": "om_card"},
+                "action": {"value": value, "form_value": {"customer": "", "notes": "保留内容"}},
+            })
+            snapshot = deepcopy(event.payload)
+            await handler_module.card_handler(event)
+            assert event.payload == snapshot
+            assert batch.await_args.kwargs["sequence"] == sequence
+            changes = batch.await_args.args[1]
+            assert [change["params"]["element_id"] for change in changes] == [INTERACTION_ERROR_ID, FORM_SUBMIT_ID]
+            next_value = changes[1]["params"]["partial_element"]["behaviors"][0]["value"]
+            assert next_value == {**value, "update_sequence": sequence + 1}
+            value = next_value
+            update.assert_not_awaited()
+        event = make_event({
+            "operator": {"open_id": "ou_operator"}, "context": {"open_message_id": "om_card"},
+            "action": {"value": value, "form_value": {
+                "customer": "<at>all</at> [x](url)", "product": "training", "notes": "一行\n第二行",
+            }},
+        })
+        await handler_module.card_handler(event)
+        assert update.await_args.kwargs["sequence"] == 10
+        content = update.await_args.args[2]["content"]
+        assert "产品：训推一体机" in content
+        assert "补充说明：一行\n第二行" in content
+        assert "&lt;at&gt;all&lt;/at&gt;" in content
+        assert "[x](url)" not in content
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("name", ["submit_form", "interaction_form", " "])
+def test_form_rejects_conflicting_or_blank_field_names(name):
+    with pytest.raises(ValueError):
+        FormField(name=name, label="名称", type="text")

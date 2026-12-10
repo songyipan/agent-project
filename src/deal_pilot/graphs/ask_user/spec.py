@@ -3,7 +3,7 @@
 from langgraph_sdk.schema import Command
 from pydantic import JsonValue
 
-from deal_pilot.event.message.card_schema import ApprovalInteraction, SingleSelectInteraction
+from deal_pilot.event.message.card_schema import ApprovalInteraction, FormInteraction, SingleSelectInteraction
 from deal_pilot.feishu.event import FeishuEvent
 from deal_pilot.graphs.ask_user.state import QuestionInput, WorkflowInput
 from deal_pilot.graphs.workflow.spec import WorkflowCardConfig, WorkflowSpec
@@ -33,14 +33,18 @@ def get_related_open_ids(input: dict[str, JsonValue]) -> list[str]:
 
 def build_card(interrupt_value: dict[str, JsonValue]) -> WorkflowCardConfig:
     question = WorkflowInput.model_validate(interrupt_value)
+    interaction: ApprovalInteraction | SingleSelectInteraction | FormInteraction
+    if question.kind == "form":
+        interaction = FormInteraction(fields=question.fields, submit_label=question.submit_label)
+    elif question.kind == "single_select":
+        interaction = SingleSelectInteraction(options=question.options, allow_custom=True)
+    else:
+        interaction = ApprovalInteraction()
     return WorkflowCardConfig(
         open_id=question.requester_open_id,
-        status="等待你的决断",
+        status="等待你填写表单" if question.kind == "form" else "等待你的决断",
         content=f"### {question.title}\n\n{question.description}",
-        interaction=(
-            SingleSelectInteraction(options=question.options, allow_custom=True)
-            if question.kind == "single_select" else ApprovalInteraction()
-        ),
+        interaction=interaction,
     )
 
 
@@ -62,7 +66,15 @@ def parse_answer(value: object) -> dict[str, JsonValue]:
         if isinstance(choice, str) and choice.strip():
             return {"kind": kind, "choice": choice}
         raise ValueError("请选择一个选项或填写自定义内容")
-    raise ValueError("回答 kind 必须是 single_select 或 approval")
+    if kind == "form":
+        values = value.get("values")
+        if not isinstance(values, dict) or any(
+            not isinstance(key, str) or (item is not None and not isinstance(item, str))
+            for key, item in values.items()
+        ):
+            raise ValueError("表单 values 必须是字段名到字符串或 null 的对象")
+        return {"kind": kind, "values": dict(values)}
+    raise ValueError("回答 kind 必须是 single_select、approval 或 form")
 
 
 def build_command(event: FeishuEvent) -> Command:
@@ -91,8 +103,11 @@ def build_command(event: FeishuEvent) -> Command:
             "choice": form.get("choice"),
             "custom_text": form.get("custom_text"),
         })
+    elif value.get("kind") == "form":
+        form = action.get("form_value") if isinstance(action, dict) else None
+        answer = parse_answer({"kind": "form", "values": form})
     else:
-        raise ValueError("必须是单选或审批卡片回调")
+        raise ValueError("必须是单选、审批或表单卡片回调")
     return {"resume": {interrupt_id: answer}}
 
 

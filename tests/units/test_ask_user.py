@@ -24,6 +24,16 @@ INPUT = {
     "options": [{"label": "本地", "value": "local"}, {"label": "云端", "value": "cloud"}],
     "requester_open_id": "ou_user",
 }
+FORM_INPUT = {
+    "title": "确认客户需求", "description": "请填写需求信息，收到后继续准备方案。",
+    "kind": "form", "requester_open_id": "ou_user", "submit_label": "确认需求",
+    "fields": [
+        {"name": "customer", "label": "客户名称", "type": "text", "required": True, "default": "某某科技"},
+        {"name": "requirements", "label": "需求说明", "type": "textarea"},
+        {"name": "product", "label": "产品", "type": "single_select", "required": True,
+         "options": [{"label": "训推一体机", "value": "training"}]},
+    ],
+}
 CONFIG = {"configurable": {"thread_id": "question-thread"}}
 
 
@@ -35,7 +45,7 @@ def callback(interrupt_id, question, *, form=None, decision="approve", open_id="
     }
     elements = _create_interaction_form(interaction, update_sequence=8)["elements"]
     button = next(item for item in elements if item.get("name") == (
-        decision if question.get("kind") == "approval" else "submit_choice"
+        decision if question.get("kind") == "approval" else ("submit_form" if question.get("kind") == "form" else "submit_choice")
     ))
     return FeishuEvent("card.action.trigger", "event-1", {
         "event": {
@@ -62,6 +72,10 @@ def external_services(monkeypatch):
      {"kind": "single_select", "custom_text": "先解释两种方案"}),
     ("approval", {}, "approve", {"kind": "approval", "decision": True}),
     ("approval", {}, "reject", {"kind": "approval", "decision": False}),
+    ("form", {"customer": " 客户 A ", "requirements": "一行\n第二行", "product": "training"}, "approve",
+     {"kind": "form", "values": {"customer": " 客户 A ", "requirements": "一行\n第二行", "product": "training"}}),
+    ("form", {"customer": "客户 A", "product": "training"}, "approve",
+     {"kind": "form", "values": {"customer": "客户 A", "product": "training"}}),
 ])
 def test_interrupt_callback_resume_and_nonblocking_notification(
     monkeypatch, external_services, kind, form, decision, expected,
@@ -79,6 +93,8 @@ def test_interrupt_callback_resume_and_nonblocking_notification(
 
         sender.side_effect = send
         question = {**INPUT, "kind": kind, "options": INPUT["options"] if kind == "single_select" else []}
+        if kind == "form":
+            question = FORM_INPUT
         saver = InMemorySaver()
         graph = await factory()
         graph.checkpointer = saver
@@ -132,8 +148,13 @@ def test_interrupt_callback_resume_and_nonblocking_notification(
         message = json.loads(args[1].split("\n", 1)[1])
         assert message["answer"] == expected
         assert message["thread_id"] == "question-thread"
-        assert message["description"] == INPUT["description"]
-        assert message["options"] == question["options"]
+        assert message["description"] == question["description"]
+        assert message["options"] == question.get("options", [])
+        if kind == "form":
+            assert message["fields"] == pending.value["fields"]
+            assert card.interaction.submit_label == "确认需求"
+            assert "等待用户填写表单" in recorder.await_args_list[0].args[0]
+            assert "用户已提交表单" in recorder.await_args_list[1].args[0]
 
     asyncio.run(run())
 
@@ -219,3 +240,86 @@ def test_notification_failure_preserves_answer(external_services, caplog):
 
     asyncio.run(run())
     assert "用户决断通知失败" in caplog.text
+
+
+@pytest.mark.parametrize("change", [
+    {"fields": []},
+    {"fields": [{"name": "x", "label": "X", "type": "single_select"}]},
+    {"fields": [{"name": "x", "label": "X", "type": "text"}] * 2},
+    {"options": [{"label": "错误层级", "value": "x"}]},
+    {"submit_label": " "}, {"requester_open_id": "ou_other"},
+    {"kind": "approval"}, {"kind": "single_select", "options": INPUT["options"]},
+])
+def test_invalid_form_agent_input(change):
+    inputs = {key: value for key, value in FORM_INPUT.items() if key != "requester_open_id"}
+    with pytest.raises(ValueError):
+        spec.validate_agent_input({**inputs, **change})
+
+
+@pytest.mark.parametrize("values", [
+    None, [], {"customer": 123}, {},
+    {"customer": " ", "product": "training"},
+    {"customer": "客户", "product": "invented"},
+    {"customer": "客户", "product": "training", "unknown": "x"},
+])
+def test_invalid_form_resume_does_not_notify(external_services, values):
+    recorder, sender = external_services
+
+    async def run():
+        graph = await factory()
+        graph.checkpointer = InMemorySaver()
+        first = await graph.ainvoke(FORM_INPUT, CONFIG)
+        pending, = first["__interrupt__"]
+        with pytest.raises(ValueError):
+            await graph.ainvoke(Command(resume={pending.id: {"kind": "form", "values": values}}), CONFIG)
+        sender.assert_not_awaited()
+        assert recorder.await_count == 1
+
+    asyncio.run(run())
+
+
+def test_form_callback_error_then_success(monkeypatch, external_services):
+    from deal_pilot.feishu.api import CardAPI
+
+    recorder, sender = external_services
+    batch, update = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(CardAPI, "id_from_message", AsyncMock(return_value="card-id"))
+    monkeypatch.setattr(CardAPI, "batch_update", batch)
+    monkeypatch.setattr(CardAPI, "update_element", update)
+
+    async def run():
+        graph = await factory()
+        graph.checkpointer = InMemorySaver()
+        first = await graph.ainvoke(FORM_INPUT, CONFIG)
+        pending, = first["__interrupt__"]
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.threads.get.return_value = {
+            "metadata": {"workflow_name": "ask_user"}, "status": "interrupted",
+            "interrupts": {"task": [{"id": pending.id, "value": pending.value}]},
+        }
+        monkeypatch.setattr(validation, "_get_client", Mock(return_value=client))
+        results = []
+
+        async def resume(name, thread_id, event):
+            results.append(await graph.ainvoke(Command(**spec.build_command(event)), CONFIG))
+
+        monkeypatch.setattr(handler, "resume_workflow", resume)
+        event = callback(pending.id, pending.value, form={"customer": "", "product": "training"})
+        await handler.card_handler(event)
+        assert "客户名称" in batch.await_args.args[1][0]["params"]["partial_element"]["content"]
+        update.assert_not_awaited()
+        sender.assert_not_awaited()
+        assert (await graph.aget_state(CONFIG)).next == ("ask_user",)
+        body = event.payload["event"]
+        body["action"]["value"] = batch.await_args.args[1][1]["params"]["partial_element"]["behaviors"][0]["value"]
+        body["action"]["form_value"]["customer"] = "客户 A"
+        await handler.card_handler(event)
+        await asyncio.gather(*nodes._notification_tasks)
+        assert results[0]["answer"] == {"kind": "form", "values": {"customer": "客户 A", "product": "training"}}
+        assert update.await_args.kwargs["sequence"] == 9
+        assert "产品：训推一体机" in update.await_args.args[2]["content"]
+        assert recorder.await_count == 2
+        sender.assert_awaited_once()
+
+    asyncio.run(run())
