@@ -12,6 +12,14 @@ class DownloadedImage(BaseModel):
     data: bytes
 
 
+class DownloadedMessageResource(BaseModel):
+    """消息附件的原始字节及下载响应提供的文件信息。"""
+
+    data: bytes
+    file_name: str | None = None
+    mime: str
+
+
 class WikiSpace(BaseModel):
     """知识空间基本信息。"""
 

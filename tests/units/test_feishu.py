@@ -12,7 +12,7 @@ from lark_oapi.core.cache import LocalCache
 from lark_oapi.core.token import TokenManager
 from pydantic import ValidationError
 
-from deal_pilot.feishu.api import DocxAPI, ImageAPI, UserAPI, WikiAPI
+from deal_pilot.feishu.api import DocxAPI, ImageAPI, MessageAPI, UserAPI, WikiAPI
 from deal_pilot.feishu.api import _client
 from deal_pilot.feishu.api.errors import (
     FeishuAPIError,
@@ -224,6 +224,57 @@ def test_download_image_rejects_invalid_token_without_network(mock_feishu, token
     requests, _ = mock_feishu(lambda _: pytest.fail("不应调用 API"))
     with pytest.raises(ValueError):
         asyncio.run(ImageAPI().download_image(token))
+    assert requests == []
+
+
+@pytest.mark.parametrize("resource_type,mime,data", [
+    ("file", "application/pdf", b"%PDF-1.7\x00\xff"),
+    ("image", "image/png", b"\x89PNG\x00\xff"),
+    ("file", "application/json", b'{"code": 999, "data": "user file"}'),
+    ("file", "application/octet-stream", b""),
+])
+def test_download_message_resource_preserves_file_bytes(mock_feishu, resource_type, mime, data):
+    def handler(request):
+        assert request.url.path == "/open-apis/im/v1/messages/om_test/resources/resource_key"
+        assert dict(request.url.params) == {"type": resource_type}
+        return httpx.Response(200, content=data, headers={
+            "Content-Type": mime,
+            "Content-Disposition": 'attachment; filename="example.bin"',
+        })
+
+    _, threads = mock_feishu(handler)
+    result = asyncio.run(MessageAPI().download_resource(
+        "om_test", "resource_key", resource_type=resource_type,
+    ))
+    assert result.data == data
+    assert result.mime == mime
+    assert result.file_name == "example.bin"
+    assert all(t != threading.get_ident() for t in threads)
+
+
+@pytest.mark.parametrize("status", [200, 400, 403, 404, 429])
+def test_download_message_resource_rejects_api_errors(mock_feishu, status):
+    mock_feishu(lambda _: httpx.Response(status, json={
+        "code": 234003, "msg": "fake-secret fake-token",
+    }))
+    with pytest.raises(FeishuAPIError) as caught:
+        asyncio.run(MessageAPI().download_resource("om_test", "file_test"))
+    assert caught.value.code == 234003
+    assert "fake-secret" not in str(caught.value)
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_download_message_resource_rejects_http_errors(mock_feishu, status):
+    mock_feishu(lambda _: httpx.Response(status, text="error"))
+    with pytest.raises(FeishuHTTPError):
+        asyncio.run(MessageAPI().download_resource("om_test", "file_test"))
+
+
+@pytest.mark.parametrize("message_id,file_key", [("", "file_test"), ("om_test", "../file")])
+def test_download_message_resource_validates_ids(mock_feishu, message_id, file_key):
+    requests, _ = mock_feishu(lambda _: pytest.fail("不应调用 API"))
+    with pytest.raises(ValueError):
+        asyncio.run(MessageAPI().download_resource(message_id, file_key))
     assert requests == []
 
 

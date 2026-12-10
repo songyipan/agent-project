@@ -248,6 +248,18 @@ def test_normal_finish_failure_is_not_hidden(boundary):
         asyncio.run(reply_module.reply("u", "q"))
 
 
+def test_reply_passes_attachment_blocks_as_user_message(boundary):
+    from deal_pilot.event.message.content import build_content_blocks
+
+    blocks = build_content_blocks("请检查", [{
+        "original_name": "需求.pdf", "sandbox_path": "/root/uploads/unique.pdf",
+    }])
+    _, _, calls, _ = boundary([AgentOutput(AgentStatus.COMPLETED, "收到")])
+    asyncio.run(reply_module.reply("ou_sender", blocks))
+    assert calls == [("main_agent", blocks, "ou_sender", "user")]
+    assert calls[0][1] is blocks
+
+
 @pytest.mark.parametrize("message", [
     "审批已完成，请通知用户。",
     [{"type": "text", "text": "请说明图片中的结果"},

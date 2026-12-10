@@ -35,7 +35,7 @@
 
 ## 验证
 
-- 当前不存在 `tests/units/test_feishu_event.py`；已有 `tests/units/test_feishu.py` 仅覆盖读取 API 及共同客户端。卡片 worker 转交见 `tests/units/test_feishu_card_callback.py`，不覆盖完整监听生命周期。
+- 当前不存在 `tests/units/test_feishu_event.py`；已有 `tests/units/test_feishu.py` 覆盖读取 API、共同客户端和消息资源下载。卡片 worker 转交见 `tests/units/test_feishu_card_callback.py`，不覆盖完整监听生命周期。
 - `.venv/bin/pyright --pythonpath .venv/bin/python src/deal_pilot/feishu/event`。
 - 后续测试应覆盖单例/幂等启动、spawn/IPC、动态注册/注销、Server 循环与线程池提交、监听错误与业务异常的区别、关闭行为及 SDK hook；使用模拟事件与 Mock SDK，避免连接真实飞书。
 - 本轮仅核对源码和指令，未运行上述类型检查或真实服务验证；用法见 README.md。

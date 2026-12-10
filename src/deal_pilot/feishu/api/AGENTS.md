@@ -6,7 +6,7 @@
 - `wiki.py:WikiAPI`：全量空间列表、空间信息、节点信息、全量直接子节点及所有空间的全层级节点。
 - `docx.py:DocxAPI`：新版文档元信息查询和全量块列表；不含旧版 doc。
 - `image.py:ImageAPI`：通过 Drive 素材接口下载 Docx 图片，返回 `DownloadedImage(mime: str, data: bytes)`。
-- `message.py:MessageAPI`：以应用身份向用户/群发送文本、按消息 ID 撤回；卡片能力归属 card.py。
+- `message.py:MessageAPI`：以应用身份向用户/群发送文本、按消息 ID 撤回，以及下载指定消息里的图片、文件和音视频；卡片能力归属 card.py。
 - `card.py:Card`：一张卡片一个对象，持有只读 card_id/message_id/sequence 及更新锁，工厂创建、发送与组件更新均无需反复传 ID/序号；底层 `CardAPI` 保留卡片消息投递、回复、更新/撤回、延时更新及临时卡片接口，并提供显式 ID/序号接口，覆盖当前 SDK 的 10 个 CardKit 接口：JSON/模板创建、消息 ID 转换、配置/全量/批量更新和组件增删改；CardAPI 的底层 create/create_template 仅创建，不自动投递。
 - `_message.py`：文本与卡片共享的私有 IM 投递、接收者校验；不依赖 MessageAPI 或 Card 类。
 - `models.py`：应用层 Pydantic 返回模型；不是官方响应结构的完整复刻。
@@ -49,6 +49,8 @@
 
 ## SDK 与并发边界
 
+- `MessageAPI.download_resource(message_id, file_key, *, resource_type="file")` 复用官方 IM V1 message_resource.get，完整同步 SDK 调用在线程中执行。image 对应图片；file 对应文件和音视频。返回 `DownloadedMessageResource(data, file_name, mime)`，不落盘，file_name 可缺失，缺少 MIME 时使用 application/octet-stream。文件名由 SDK 解析器处理，先规范化 Content-Disposition 头名；带下载头的 JSON 附件保持原始字节，无下载头的 JSON 业务错误恢复 code 后交共同边界校验。
+- 消息资源接口需要机器人能访问该消息，message_id 和资源 Key 必须匹配；权限和大小限制由飞书服务校验（官方接口当前支持 100 MB 以内）。不是 Drive 云盘通用下载，也不调用只能下载机器人自己上传资源的 IM file.get。当前通过 SDK 将单个文件完整读入内存，不提供流式转存、自动重试或解析文件内容。参考：[获取消息中的资源文件](https://open.feishu.cn/document/server-docs/im-v1/message/get-2)。
 - 客户端按 app_id/app_secret 延迟构建并缓存最近一组配置；六个 API 类仍使用 Python 默认构造。
 - Token 获取、有效期与缓存策略由 SDK 决定；当前 SDK 按 app_id 复用进程内 Token，不提供跨进程共享。
   项目层不再维护 Token 过期偏移、刷新锁、失效清除或同凭据并发仅获取一次的保证。
@@ -121,7 +123,7 @@
 - 类型检查：`.venv/bin/pyright --pythonpath .venv/bin/python src/deal_pilot/feishu`。
 - 单元测试保留真实 SDK 请求构造、鉴权和解析，只 Mock requests.request；用虚假配置及隔离的 SDK LocalCache，
   验证 Token 复用/过期/获取失败、线程隔离/取消、分页/遍历、原始块及错误，不调用真实飞书。
-- 当前 `tests/units/test_feishu.py` 覆盖用户查询、读取和公共客户端，没有 MessageAPI/CardAPI/Card 测试；收件人、编码、去重参数、消息返回 ID、序号、并发及取消等消息/卡片行为尚无专门测试。本轮运行了飞书单元测试，不能据此认定消息/卡片能力已验证。
+- 当前 `tests/units/test_feishu.py` 覆盖读取、公共客户端和 `MessageAPI.download_resource`；下载测试使用真实 SDK、Mock HTTP，覆盖资源路径和 type、字节和文件名保留（含 JSON 文件）、线程隔离及 API/HTTP 错误。没有消息发送、CardAPI 或 Card 专门测试；Mock Card 或 CardAPI 的测试不能验证底层 SDK 请求及远端行为。消息和卡片的底层发送、远端序号约束、并发及取消行为尚未完成专门验证。
 - 已核对安装的 1.7.4 源码及[官方 SDK 仓库](https://github.com/larksuite/oapi-sdk-python)，
   包括 Drive media.download、资源请求 Builder、core/token/auth.py、core/token/manager.py 和 core/http/transport.py。
 - [官方文档：块的数据结构](https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/document-docx/docx-v1/data-structure/block)：
@@ -132,7 +134,7 @@
   [直接子节点](https://open.feishu.cn/document/server-docs/docs/wiki-v2/space-node/list)、
   [文档信息](https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/document/get)、
   [文档全部块](https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/document/list)。
-- 未实现文档导出/写入/删除、通用附件下载、Markdown 转换、自动重试或用户级权限过滤。
+- 未实现文档导出/写入/删除、云盘通用附件下载、Markdown 转换、自动重试或用户级权限过滤。
 - 图片素材接口：[下载素材](https://open.feishu.cn/document/server-docs/docs/drive-v1/media/download)。
 - 消息接口：[发送消息](https://open.feishu.cn/document/server-docs/im-v1/message/create)、
   [消息内容结构](https://open.feishu.cn/document/server-docs/im-v1/message-content-description/create_json)。

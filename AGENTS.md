@@ -20,7 +20,7 @@
 - 内置工具注册表已加入 `milvus_search` 和 `milvus_query`，分别复用 Nacos 检索配置执行混合检索、通过异步 Milvus 客户端按标量条件补查切片；工具契约见 `src/deal_pilot/tools/AGENTS.md`。第 38 节课件提供自主检索与结构补查提示词，仍以现有中间件的首轮材料为起点；使用工具需配置远程 AgentSpec，不据本地注册推断已启用。工具未实现用户级知识空间授权，首次调用可能触发存储初始化；本轮未做真实服务验证。注册表另有 `ontology_query`，按 SPARQL 查询 GraphDB 并返回原始 JSON；检索 Agent 由本体中间件自动挂载，其他 Agent 仍需远程 AgentSpec 配置后才会调用。连接使用 `GRAPHDB_` 配置，更新函数尚未注册为工具。注册表另有 `run_workflow`、`get_workflow_status` 和 `list_workflows`：启动时按工作流契约校验并补齐 Agent 输入，列表只返回当前认证用户关联的流程并按创建时间倒序分页，按线程 ID 查询状态不做用户隔离；远程 AgentSpec 需另行启用。本地测试使用 SDK Mock，未做真实 Server 联调。
 - `benchmarks` 按 Langfuse 数据集名称选择评测配置，当前仅注册 `retrieve`，评测其结构化回答的来源精准率、来源召回率、回答正确性和完整性；LLM 评分 Prompt 优先读取 Nacos，空 Prompt 使用内置模板。回归报告逐项读取 `Evaluation.metadata.test.threshold` 判定，不再使用固定的总体相似度；评分口径与验证边界见 `src/deal_pilot/benchmarks/AGENTS.md` 和 `src/deal_pilot/benchmarks/evaluators/AGENTS.md`。第 37 节课件说明质量评估方法，`resource/评测数据集` 提供 CSV，不会自动导入 Langfuse。
 - 本地 Compose 提供 Milvus Standalone `v3.0.2`，使用专用 `milvus-etcd`、`milvus-minio` 与三个 `milvus_standalone_*` 命名卷，不复用 Shared MinIO 或已有旧 Milvus 卷。存储初始化使用 PyMilvus，`get_store()` 使用 `langchain-milvus` 连接该服务；其锁定版本 0.4.0 在非 Windows 平台传递引入 `milvus-lite`，当前运行仍使用 Standalone，不使用本地 Lite 数据库。
-- `feishu/api` 通过官方 `lark-oapi` SDK 实现应用身份的用户信息查询、知识库目录、Docx 只读调用、图片下载、用户/群文本消息发送与撤回，以及 CardAPI/Card 卡片创建、投递和更新；索引图已调用 WikiAPI 和 DocxAPI，尚未接入 Agent 工具。`feishu/event` 提供子进程 WebSocket 监听与主进程回调分发，`event` 负责业务回调注册，`event/message` 处理消息并调用 main_agent 流式更新卡片；FastAPI lifespan 已接入启动与关闭，启动不等待远程连接就绪，缺少飞书凭据会导致启动失败。当前回调将收到的文本交给 main_agent，可信长连接事件的发送者 open_id 作为 user_id，由 run_agent 签发 JWT、复用线程并排队；向发送者单聊展示状态和单次模型生成的累计正文；独立读取模型流，每隔约 200 毫秒合并刷新最新快照，正常结束前补发最终内容。已注册 `card.action.trigger`，子进程沿用原始事件转交，不返回自定义 toast，`event/card` 的验证函数返回 None 或错误字符串；失败时由 handler 更新表单内错误提示并刷新提交序号，通过时按回传序号将原卡片表单替换为结果文字，工作流卡片最后调用 resume_workflow；更新前查询线程核验工作流、待处理中断及可信操作人，非法或无权限回调直接抛错，不更新卡片；普通卡片仅更新展示结果，不再回显 JSON。不调用 Agent。交互区必须作为生成端最后一次更新，追加函数先关闭流式再预留回调序号；无共享序号存储或业务幂等保证。未接入索引，不建立额外用户映射表。reply 编排、卡片回调转交、审核核验及恢复链路有 Mock 测试，底层消息发送/卡片 API、完整监听生命周期仍未验证，本轮未做真实租户或 Server 联调。第 39 节课件提供消息监听与发送示例，第 40 节介绍卡片创建、流式更新和收尾。
+- `feishu/api` 通过官方 `lark-oapi` SDK 实现应用身份的用户信息查询、知识库目录、Docx 只读调用、图片下载、用户/群文本消息发送与撤回，以及 CardAPI/Card 卡片创建、投递和更新；索引图已调用 WikiAPI 和 DocxAPI，尚未接入 Agent 工具。`feishu/event` 提供子进程 WebSocket 监听与主进程回调分发，`event` 负责业务回调注册，`event/message` 处理消息并调用 main_agent 流式更新卡片；FastAPI lifespan 已接入启动与关闭，启动不等待远程连接就绪，缺少飞书凭据会导致启动失败。当前回调解析 text/file/image/audio/media/post，将附件下载到发送者私有卷的 `/root/uploads/<uuid>.<原后缀>`，再将正文和原始文件名/沙箱路径映射组成 content blocks 交给 main_agent；普通 JSON 文件也按原始字节保存，不在入口解析附件正文。可信长连接事件的发送者 open_id 作为 user_id，由 run_agent 签发 JWT、复用线程并排队；向发送者单聊展示状态和单次模型生成的累计正文；独立读取模型流，每隔约 200 毫秒合并刷新最新快照，正常结束前补发最终内容。已注册 `card.action.trigger`，子进程沿用原始事件转交，不返回自定义 toast，`event/card` 的验证函数返回 None 或错误字符串；失败时由 handler 更新表单内错误提示并刷新提交序号，通过时按回传序号将原卡片表单替换为结果文字，工作流卡片最后调用 resume_workflow；更新前查询线程核验工作流、待处理中断及可信操作人，非法或无权限回调直接抛错，不更新卡片；普通卡片仅更新展示结果，不再回显 JSON。不调用 Agent。交互区必须作为生成端最后一次更新，追加函数先关闭流式再预留回调序号；无共享序号存储或业务幂等保证。未接入索引，不建立额外用户映射表。附件解析/保存、消息资源下载、reply 编排、卡片回调转交、审核核验及恢复链路有 Mock 测试，底层消息发送/卡片 API、完整监听生命周期仍未验证，本轮未做真实租户或 Server 联调。第 39 节课件提供消息监听与发送示例，第 40 节介绍卡片创建、流式更新和收尾。
 - `utils/run_agent.py` 提供 SDK 异步生成器：将可信业务入口的 user_id 签为短期 JWT，按用户和 Agent 复用固定线程并在 Server 排队执行，统一父、子 Agent 事件，返回共享 `AgentStatus` 与单次模型生成累计的 Markdown 快照（不跨生成拼接）；子 Agent 正文超过 200 字符时仅展示前 200 字符加省略号，主 Agent 不截断；同模块新增 `send_agent_message(agent_name, message, *, user_id, message_type="event")`，支持字符串或 Content Block 数组，通过飞书卡片发送指定 Agent 的状态和回复。`run_agent` 的 `message_type` 默认 `user`，来源类型写入 `additional_kwargs.type`。飞书 reply 只委托该函数并显式传 `user`；业务主动通知默认 `event`，身份和收件人都使用可信业务入口提供的 OpenID。已接入本体更新审核结果及 ask_user 用户决断通知，未接入定时调度，未做真实联调。`security` 验证 JWT 取得身份，仅保留身份验证和 owner/namespace 资源隔离，不再配置或判断操作权限；已移除模拟 token 和模拟权限查询，评测入口也改为签发 JWT；未接入生产用户中心。配置使用 `AGENT_SERVER_URL`、`AGENT_TOKEN_SECRET`、`AGENT_TOKEN_TTL_SECONDS`，详见 config/security/utils 指令。本地 SDK Mock、令牌及事件适配测试不代表真实 Server 联调。告警 Webhook 已验签并接收事件，尚未实现短信或邮件通知。
 - `graphs` 保存手工构建的普通 LangGraph 图，不存放通过 LangChain 或 Deep Agents 创建的 Agent 图；当前包含清理图、飞书文档索引图、本体更新图和 ask_user 用户询问图。`ontology_update` 的审核及更新逻辑不依赖 AI，审核结果通知通过 main_agent 生成。初始化时按三个 OpenID 读取发起人、FDE 和主管的飞书用户资料并保存到状态，审核中断携带三份资料；依次执行 FDE 和主管审核，默认不跳过，显式启用本人免审时仅跳过与发起人 OpenID 相同的步骤，审核完成后执行 SPARQL 更新，服务入口复用 Langfuse 追踪包装。通过 workflow 执行入口可发送或复用中断交互卡片，直接调用 Server 图不发送审核交互卡片。审核结果由节点安排本进程后台任务调用 `send_agent_message` 通知，发送不阻塞审核，异常记日志且不阻止后续流程，服务重启不自动补发。FDE 结果发给申请人，主管结果发给 FDE 和申请人，同一次结果按 OpenID 去重。审核回调已核验处理人及当前中断后接入恢复，真实链路待联调。调度计划由外部服务管理，代码中没有自动注册定时计划的逻辑。
 
@@ -34,7 +34,7 @@
 | `src/deal_pilot/agents` | Agent 工厂、主 Agent 状态、子 Agent 组装及独立检索 Agent |
 | `src/deal_pilot/app` | FastAPI 自定义路由、Langfuse Webhook、飞书监听生命周期接入 |
 | `src/deal_pilot/event` | 飞书业务事件回调注册、监听启停；消息和卡片交互分别委托给 message、card 子目录 |
-| `src/deal_pilot/event/message` | 接收消息解析、Agent 调用、卡片状态和正文流式回复 |
+| `src/deal_pilot/event/message` | 接收消息解析、附件保存到用户沙箱卷、正文与文件映射内容块生成、Agent 调用及卡片流式回复 |
 | `src/deal_pilot/event/card` | 验证卡片交互及工作流审核权限、替换表单为结果文字，再恢复关联工作流 |
 | `src/deal_pilot/config` | 环境配置；`nacos` 子目录负责远程资源读取与同步 |
 | `src/deal_pilot/security` | LangGraph 身份认证与资源授权 |
@@ -48,7 +48,7 @@
 | `src/deal_pilot/graphs/feishu_doc_index` | 飞书目录分批扇出与统计；单文档子图负责版本比较、解析切片、Milvus 写入和旧版本实体清理 |
 | `src/deal_pilot/graphs/ask_user` | 单节点非阻塞询问：独立线程中断，单选强制自定义或同意/拒绝，用户决断后后台通知当前用户的 main_agent；无需启动前二次确认，已注册服务与工作流目录，未做真实联调 |
 | `src/deal_pilot/graphs/ontology_update` | 初始化发起人、FDE、主管资料，依次进行 FDE、主管审核，并记录等待审核及通过/拒绝结果；支持可选本人免审，再异步执行 SPARQL 更新，复用 Langfuse 追踪 |
-| `src/deal_pilot/feishu` | 官方 SDK 接入、按 OpenID 查询用户信息、知识空间/节点/Docx 读取、图片下载、用户/群文本及卡片操作与长连接事件监听；Token 由 SDK 管理 |
+| `src/deal_pilot/feishu` | 官方 SDK 接入、按 OpenID 查询用户信息、知识空间/节点/Docx 读取、文档图片和消息资源下载、用户/群文本及卡片操作与长连接事件监听；Token 由 SDK 管理 |
 | `src/deal_pilot/rag/structure/feishu_doc` | 异步构树、原始关系校验、标题归组、内容及元数据提取、树形字典导出与还原；完整树构建后串行调用图片处理占位函数；提供 Data URL、私有图片上传及上下文辅助函数，尚未接入模型识图 |
 | `src/deal_pilot/rag/loader/feishu_doc` | 标准树到 LangChain Documents 的本地结构提取；父子占位引用、Markdown 正文、HTML 表格与合并校验，不按长度切片 |
 | `src/deal_pilot/rag/splitter/feishu_doc` | 结构 Documents 的本地进一步切片；图片/代码整体保留，表格首行表头加单行，页面/章节按段落、句子和长度切分，保护占位符并保留目标 overlap |
@@ -58,7 +58,7 @@
 | `resource/skills` | 项目 Agent 的 Skill 源文件；`workflow` 说明工作流工具、非阻塞询问和本体更新参数，需单独发布到运行环境；同内容另有 `resource/skills.zip` |
 | `resource/feishu_doc_index` | 索引流水线教学骨架；主图节点为省略号、子图业务节点为占位，不是独立运行实现 |
 | `resource/评测数据集` | 企业知识库基础问答和多轮命中 CSV；含问题、参考答案和相关文档标注，需单独导入远程数据集 |
-| `tests/units` | 函数缓存、飞书 Mock、文档构树、Documents 结构提取、切片、Milvus Schema 预检、标题回填、本体结构注入、本体更新审核、交互卡片、卡片回调、询问工作流、工作流执行/列表/状态/工具及 Benchmark 阈值报告单元测试 |
+| `tests/units` | 函数缓存、飞书 Mock、文档构树、Documents 结构提取、切片、Milvus Schema 预检、标题回填、本体结构注入、本体更新审核、交互卡片、卡片回调、消息附件、询问工作流、工作流执行/列表/状态/工具及 Benchmark 阈值报告单元测试 |
 | `tests/intergrations` | MinIO、Deploy 与 Milvus Schema 隔离集成测试，各自通过环境变量启用；保留现有目录拼写 |
 | `tests/benchmarks` | 依赖真实 Agent、Langfuse、Nacos 和模型的质量回归；按每项评分返回的阈值生成报告 |
 | `docker/sandbox/Dockerfile` | 沙箱镜像，包含部署所需的上传工具 |
