@@ -10,12 +10,12 @@
 
 - `ontology.py` 提供 `ontology_query(sparql)`，已加入内置注册表，调用 `utils.ontology.execute_sparql` 的查询端点，返回原始 JSON。空白输入及 HTTP 400 转为可修正的工具错误，其他服务错误向上传播。更新函数仅供底层调用，尚未注册为工具。检索 Agent 挂载本体中间件时，LangChain 还会通过中间件 `tools` 自动提供该工具，不要求远程 AgentSpec 再列出名称。
 - `web_search`、`fetch_url` 调用同步 Tavily SDK，通过 `asyncio.to_thread` 隔离阻塞；保留原有结构化响应。
-- `ask_user_question` 使用 LangGraph interrupt 暂停，返回恢复时的答案；问题为 2–5 个选项，标题唯一，最多一个推荐项。不要在可重放的 interrupt 前加入不可重复的外部副作用。
+- 非阻塞询问使用 `run_workflow("ask_user", input)`，不需要启动前二次确认；Skill 要求所有询问走此入口。旧阻塞式 `ask_user_question` 工具及注册已移除；远程 AgentSpec 若仍配置旧名称，会按未知工具忽略，需使用 `run_workflow`。
 - `get_current_time` 当前返回宿主机本地时区的 ISO 时间，虽然工具描述称北京时间，实现未固定 `Asia/Shanghai`；修改时间语义时同时更新描述与测试。
 
 ## 工作流工具契约
 
-- 公共使用说明在 `resource/skills/workflow/SKILL.md`，本体更新的参数与流程在 `references/ontology-update.md`。`run_workflow` 的工具描述列出可调用的工作流名称和调用时机，详细参数指向 Skill。
+- 公共使用说明在 `resource/skills/workflow/SKILL.md`，非阻塞询问在 `references/ask-user.md`，本体更新的参数与流程在 `references/ontology-update.md`。`run_workflow` 的工具描述列出可调用的工作流名称和调用时机，详细参数指向 Skill。
 - `workflow.py` 提供已注册的 `run_workflow(workflow_name, input)`、`get_workflow_status(thread_id)` 和 `list_workflows(limit=20, offset=0)`。运行时仍需在 Nacos AgentSpec.tools 中配置这些名称。
 - 启动工具按 `validate_agent_input`、`convert_agent_input`、`service.run_workflow` 执行，不读取具体字段或 Nacos 配置。当前本体更新只接受 title、description、sparql，转换契约补齐发起人、审核人和免审开关。工具不直接做完整输入校验，服务层仍保留该校验。
 - 启动返回 `thread_id`、`workflow_name` 和安排结果文案，只表示线程和本地后台任务已创建。每次调用创建新实例。卡片由执行层发送，工具不复用 Agent 的流式回复卡片。
@@ -60,3 +60,5 @@
 `get_bucket_file_url` 当前没有专门测试；`tests/intergrations/test_minio.py` 覆盖底层预签名 URL，但不证明工具注册、Agent 工具选择或图片展示链路可用。本轮仅核对源码与指令，未调用真实 MinIO 或 Agent 服务。
 
 Deploy 修改运行 `tests/intergrations/test_deploy.py` 的相关场景，启用条件见根目录指令；参数 schema 可单独本地验证。测试使用独立随机桶和无持久卷沙箱，不能替换为生产资源。改变部署语义时同步 schema、docstring、测试契约与本文件；测试不覆盖完整 LLM 工具选择或 Agent Server 鉴权。
+
+- ask_user 工作流的 Agent 输入为 title、description、kind（默认 single_select）和 options。单选至少一个选项且程序强制自定义，approval 仅同意/拒绝。禁止内部身份、通知目标或 allow_custom 字段；转换契约只读取当前认证用户，不读取 Nacos。结果通过后台 event 通知 main_agent，调用方可结束当前轮次，不等待或轮询；工具代码仍不包含具体工作流分支。`tests/units/test_workflow_tools.py` 增加真实 create_agent 和假模型驱动启动与认证身份的 Mock 验证，不能证明真实模型遵循 Skill。

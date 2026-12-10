@@ -25,3 +25,5 @@
 - `.venv/bin/pytest -q tests/units/test_card_interaction.py tests/units/test_feishu_card_callback.py`：覆盖验证返回 None/错误字符串且无发送副作用、连续两次错误后成功提交的序号推进、错误更新失败短路与序号耗尽、自定义优先级、审批/单选结果替换、无效序号、收尾/追加/回调序号交接、handler 顺序和失败短路；同时覆盖工作流查询、指定处理人核验、过期/非法中断拦截、普通卡片不恢复、原始事件传给恢复入口、失败传播、worker 转交和注册表验证。CardAPI/MessageAPI 网络边界均 Mock。
 - `.venv/bin/pyright --pythonpath .venv/bin/python src/deal_pilot/event/card src/deal_pilot/event/listener.py`。
 - 不启动真实连接或发送消息；后台订阅、权限和实际投递由真实环境另行验证。
+
+- ask_user 的两种卡片均复用此回调链路；回调本身不调用 Agent，工作流恢复节点安排后续通知。tests/units/test_ask_user.py 覆盖真实表单到恢复、非法用户/过期中断、空单选提示及自定义优先；外部服务 Mock。

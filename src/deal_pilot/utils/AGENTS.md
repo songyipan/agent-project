@@ -43,7 +43,7 @@
 - 复用现有 Card 和 `event/message` 中的卡片结构、状态文案。后两者在函数内延迟导入，避免它们引用 `AgentStatus` 时形成循环导入。
 - 发送函数创建并单聊投递 Card，独立读取任务持续消费 `run_agent`，只保留最新 `AgentOutput` 快照。主任务每隔 `CARD_UPDATE_INTERVAL = 0.2` 秒或读取结束时串行刷新卡片。使用 `CardStatus` 显示状态、工具名及失败原因。正文和状态都用 `Card.patch_element` 更新，只更新变化的内容；空正文用空格清空显示。正常结束时再提交最新完整快照，最后 `await finish`。
 - 使用一个读取任务与一个串行刷新循环，只保留一层 try/finally。读取异常向上传播；finally 取消并等待读取任务退出，再依次关闭流和卡片。Agent 返回 FAILED 时照常展示。收尾自身抛错仍可能覆盖原异常。
-- 目标：用户回复和程序主动通知共用发送能力。选定方案：在 `run_agent.py` 提供 `send_agent_message`，reply 只指定 main_agent 和 user 并调用。实现状态：本地 Mock 验证，已由 `ontology_update` 审核节点调用，并由调用方按收件人 OpenID 去重。未接入定时任务，未做真实飞书、Server 或模型联调。
+- 目标：用户回复和程序主动通知共用发送能力。选定方案：在 `run_agent.py` 提供 `send_agent_message`，reply 只指定 main_agent 和 user 并调用。实现状态：本地 Mock 验证，已由 `ontology_update` 审核节点调用，并由调用方按收件人 OpenID 去重；也由 ask_user 中断节点恢复后以后台任务通知当前用户的 main_agent。未接入定时任务，未做真实飞书、Server 或模型联调。
 - `tests/units/test_message_reply.py` 通过 Mock Card 和 `run_agent` 覆盖两类入口的参数、内容块透传、突发合并、慢请求期间持续读取、周期状态、最终刷新顺序以及失败、取消和收尾。
 
 ## 缓存契约

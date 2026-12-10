@@ -9,6 +9,7 @@
     "delete_old_trace": "deal_pilot.graphs.delete_old_trace:graph",
     "feishu_doc_index": "deal_pilot.graphs.feishu_doc_index.graph:factory_with_trace",
     "ontology_update": "deal_pilot.graphs.ontology_update.graph:factory_with_trace",
+    "ask_user": "deal_pilot.graphs.ask_user.graph:factory_with_trace",
     "retrieve_agent": "deal_pilot.agents.retrieve_agent:factory_with_trace"
   },
   "env": ".env",

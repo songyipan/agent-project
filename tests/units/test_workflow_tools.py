@@ -116,6 +116,35 @@ def identity(monkeypatch):
     monkeypatch.setattr(ontology_spec, "get_user_id", lambda: "ou_requester")
 
 
+def test_question_tool_starts_without_confirmation_and_uses_authenticated_user(server, workflow_config):
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    inputs = {
+        "title": "选择方案", "description": "选择后继续准备方案",
+        "options": [{"label": "方案 A", "value": "a"}],
+    }
+    model = Model(responses=[
+        AIMessage(content="", tool_calls=[{
+            "id": "ask", "name": "run_workflow",
+            "args": {"workflow_name": "ask_user", "input": inputs},
+        }]),
+        AIMessage(content="问题已发送。"),
+    ])
+    agent = create_agent(model, tools=get_tools(["run_workflow"]))
+    result = asyncio.run(agent.ainvoke(
+        {"messages": [HumanMessage("需要我决定时请发卡片")]},
+        {"configurable": {"langgraph_auth_user_id": "ou_requester"}},
+    ))
+    message, = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert message.status == "success"
+    assert json.loads(message.content)["workflow_name"] == "ask_user"
+    assert server.threads["thread-1"]["metadata"]["related_users"] == {"ou_requester": True}
+    assert server.execute.await_args.kwargs["input"] == {**inputs, "requester_open_id": "ou_requester"}
+    workflow_config.assert_not_awaited()
+
+
 @pytest.mark.parametrize("user_id", [None, "ou_requester", "ou_other"])
 def test_any_user_can_query_without_thread_metadata(server, user_id):
     server.items["thread-1"] = {"value": {"content": "发起人 ou_requester：等待审核"}}

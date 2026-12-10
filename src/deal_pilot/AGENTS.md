@@ -16,6 +16,7 @@
 - `app` 接收 Langfuse Webhook；实验入口调用 `benchmarks`，按数据集名称选择 `EvalConfig`。当前 `retrieve` 任务显式调用 `retrieve_agent`，读取 `structured_response`，由 `benchmarks/evaluators` 对来源和回答评分。
 - `app/main.py:lifespan` → `event/listener.py:start_feishu_events` → `feishu/event` 单例监听器；注册 `im.message.receive_v1` 和 `card.action.trigger` 后启动监听，事件交给 `event/message/message_handler.py` 解析，再由 `event/message/reply.py` 委托 `utils/run_agent.py:send_agent_message`，通过 `Card.create`、`patch_element` 和 `finish` 向发送者单聊展示 main_agent 的状态与流式正文；读取 Agent 输出与卡片刷新分开，约 200 毫秒合并更新一次，结束前提交最终快照。退出时在线程中调用 `cancel_feishu_events` 关闭监听，不等待已有业务回调完成。
 - `graphs` 保存手工构建的普通 LangGraph 图；清理图调用 `utils/cleanup_expired_traces.py`，`feishu_doc_index` 通过追踪包装工厂注册为独立服务入口，分批调用单文档索引子图。
+- `graphs/ask_user` 是单节点询问工作流，由 `run_workflow` 直接启动，无需二次确认；身份来自认证用户，单选强制允许自定义，或使用同意/拒绝。用户决断恢复后记录答案，并安排后台 `send_agent_message` 通知当前用户的 `main_agent`。通知不阻塞图，不保证送达或重启补发；子 Agent 的结果也交给主 Agent 统筹。已注册 Server 入口及 WorkflowSpec，未做真实联调。
 - `graphs/ontology_update` 通过追踪包装工厂注册为独立服务入口，先通过 `UserAPI.get_user` 按三个 OpenID 读取发起人、FDE 和主管资料并保存到状态及审核中断载荷，再依次执行 FDE 和主管审核；默认不跳过，启用本人免审时仅跳过与发起人相同的审核步骤，完成后调用 `utils/ontology.py:execute_sparql_update`。审核及更新逻辑不依赖模型。审核结果通过本进程后台任务调用 `send_agent_message` 和 `main_agent` 通知，审核节点不等待发送完成，通知异常记日志且不阻止后续流程：FDE 结果发给申请人，主管结果发给 FDE 和申请人，同一次结果按 OpenID 去重。不负责审核身份核验。审核节点通过 `workflow/service.py:record_workflow_status` 记录中断阶段及通过/拒绝结果、审核人姓名和 OpenID，正常审核恢复不重复追加等待状态。
 
 ## 模块分工
