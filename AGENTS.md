@@ -86,7 +86,7 @@
 
 `make docker-recreate` 会强制重建 Compose 容器，不是普通测试的准备步骤。集成测试不会替你启动服务或构建镜像；详细测试契约见 `tests/intergrations/README.md`，若其命令说明与 Makefile 不一致，以实际 Makefile 和测试启用条件为准。
 
-Milvus SDK 端口为 `127.0.0.1:19530`，健康检查及 WebUI 为 `127.0.0.1:9091`；专用 MinIO API / 控制台为 `127.0.0.1:19000` / `127.0.0.1:19001`。Milvus 容器设置 `TZ=Asia/Shanghai` 使用东八区；WebUI 日期显示需另行核对，不能仅凭容器时区推断。Compose 将 `docker/milvus/user.yaml` 只读挂载到 `/milvus/configs/user.yaml`；该文件为 DashScope 模型重排预留 `qwen_rerank` 凭据和 `ali.url`，调用前需填写真实 Key 和完整 Endpoint，真实凭据不得提交。当前是未启用 Milvus 身份认证的本地开发部署，MinIO 凭据不用于 Milvus 登录。部署修改检查 Compose 配置、服务健康和实际 SDK 读写；不要用 `down -v` 清理测试。新命名卷利用镜像目录的 UID/GID `999:999` 初始化权限，恢复外部数据卷后需另行核对所有权。
+Milvus SDK 端口为 `127.0.0.1:19530`，健康检查及 WebUI 为 `127.0.0.1:9091`；专用 MinIO API / 控制台为 `127.0.0.1:19000` / `127.0.0.1:19001`。Milvus 容器设置 `TZ=Asia/Shanghai` 使用东八区；WebUI 日期显示需另行核对，不能仅凭容器时区推断。Compose 将 `docker/milvus/user.yaml` 只读挂载到 `/milvus/configs/user.yaml`；该文件为 DashScope 模型重排预留 `qwen_rerank` 凭据和 `ali.url`。仓库只提交 `docker/milvus/user.yaml.example`，本地复制后填写真实 Key 和完整 Endpoint；`user.yaml` 已加入忽略列表，真实凭据不得提交。当前是未启用 Milvus 身份认证的本地开发部署，MinIO 凭据不用于 Milvus 登录。部署修改检查 Compose 配置、服务健康和实际 SDK 读写；不要用 `down -v` 清理测试。新命名卷利用镜像目录的 UID/GID `999:999` 初始化权限，恢复外部数据卷后需另行核对所有权。
 
 ## 全局修改与验证要求
 

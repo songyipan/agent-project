@@ -1,0 +1,13 @@
+# 复制为 docker/milvus/user.yaml 后填写真实 API Key 和完整文本重排 Endpoint。
+# user.yaml 含本地凭据，不要提交。
+credential:
+  qwen_rerank:
+    apikey: ''
+
+function:
+  rerank:
+    model:
+      providers:
+        cohere:
+          credential: qwen_rerank
+          url: 'http://host.docker.internal:4000/rerank'
