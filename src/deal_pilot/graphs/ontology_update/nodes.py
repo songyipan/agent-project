@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from typing import Literal
 
 from langgraph.errors import GraphInterrupt
@@ -8,6 +10,19 @@ from deal_pilot.feishu.api import UserAPI
 from deal_pilot.graphs.ontology_update.state import OntologyUpdateState
 from deal_pilot.graphs.workflow.service import record_workflow_status
 from deal_pilot.utils.ontology import execute_sparql_update
+from deal_pilot.utils.run_agent import send_agent_message
+
+
+logger = logging.getLogger(__name__)
+_notification_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _send_review_notification(message: str, open_id: str) -> None:
+    """后台通知失败只记录日志，不影响审核或其他收件人。"""
+    try:
+        await send_agent_message("main_agent", message, user_id=open_id)
+    except Exception:
+        logger.exception("本体更新审核结果通知失败，收件人 OpenID：%s", open_id)
 
 
 async def initialize(state: OntologyUpdateState) -> dict[str, JsonValue]:
@@ -33,7 +48,7 @@ async def initialize(state: OntologyUpdateState) -> dict[str, JsonValue]:
 
 
 async def _review(state: OntologyUpdateState, role: Literal["supervisor", "fde"]) -> bool:
-    """记录审核中断及恢复后的审核结果；恢复时不重复记录等待状态。"""
+    """记录审核中断及恢复后的结果，按 OpenID 去重后安排后台通知。"""
     requester_info = state.get("requester_info")
     fde_info = state.get("fde_info")
     supervisor_info = state.get("supervisor_info")
@@ -70,6 +85,19 @@ async def _review(state: OntologyUpdateState, role: Literal["supervisor", "fde"]
         f"- 审核人：{reviewer_info.get('name') or '未提供姓名'}\n"
         f"- OpenID：{reviewer_open_id}"
     )
+    message = (
+        f"本体更新流程：{stage}已{'通过' if decision else '拒绝'}。\n"
+        f"标题：{state['title']}\n说明：{state['description']}\n"
+        f"审核人：{reviewer_info.get('name') or '未提供姓名'}\n"
+        f"审核人 OpenID：{reviewer_open_id}"
+    )
+    recipients = [state["requester_open_id"]]
+    if role == "supervisor":
+        recipients.insert(0, state["fde_open_id"])
+    for open_id in dict.fromkeys(recipients):
+        task = asyncio.create_task(_send_review_notification(message, open_id))
+        _notification_tasks.add(task)
+        task.add_done_callback(_notification_tasks.discard)
     return decision
 
 

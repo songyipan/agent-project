@@ -85,6 +85,7 @@ def collect(**kwargs):
         return [item async for item in run_agent(
             kwargs.get("agent_name", "main_agent"), kwargs.get("input", "问题"),
             user_id=kwargs.get("user_id", "open-id"),
+            message_type=kwargs.get("message_type", "user"),
         )]
     return asyncio.run(run())
 
@@ -112,7 +113,9 @@ def test_stream_reasoning_tools_text_and_completion(server):
     assert outputs[0].content == ""
     body = json.loads(requests[1].content)
     assert body["multitask_strategy"] == "enqueue"
-    assert body["input"] == {"messages": [{"role": "user", "content": "问题"}]}
+    assert body["input"] == {"messages": [{
+        "role": "user", "content": "问题", "additional_kwargs": {"type": "user"},
+    }]}
     assert body["stream_mode"] == ["events", "updates"]
     assert body["stream_subgraphs"] is True
     assert all(client.is_closed for client in clients)
@@ -405,3 +408,21 @@ def test_real_local_agent_events_match_adapter(server, structured, nested):
         assert not any(item.content == answer for item in outputs)
     assert outputs[-1].status == AgentStatus.COMPLETED
     assert "private" not in repr(outputs)
+
+
+@pytest.mark.parametrize("message", [
+    "审批已完成",
+    [{"type": "text", "text": "审批结果"},
+     {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}],
+])
+def test_event_type_survives_sdk_and_message_deserialization(server, message):
+    from langchain.messages import HumanMessage
+    from langchain_core.messages import convert_to_messages
+
+    requests, _ = server([])
+    collect(input=message, message_type="event")
+    body = json.loads(requests[1].content)
+    restored = convert_to_messages(body["input"]["messages"])[0]
+    assert isinstance(restored, HumanMessage)
+    assert restored.additional_kwargs == {"type": "event"}
+    assert restored.content == message

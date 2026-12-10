@@ -11,19 +11,20 @@ from deal_pilot.event.message.card_schema import CONTENT_ID, STATUS_ID
 from deal_pilot.utils.run_agent import AgentOutput, AgentStatus
 
 reply_module = importlib.import_module("deal_pilot.event.message.reply")
+runner = importlib.import_module("deal_pilot.utils.run_agent")
 
 
 @pytest.fixture
 def boundary(monkeypatch):
     card = SimpleNamespace(patch_element=AsyncMock(), finish=AsyncMock())
     create = AsyncMock(return_value=card)
-    monkeypatch.setattr(reply_module, "Card", SimpleNamespace(create=create))
+    monkeypatch.setattr(runner, "Card", SimpleNamespace(create=create))
     calls = []
     closed = []
 
     def install(outputs=(), error=None):
-        async def run_agent(agent_name, input, *, user_id):
-            calls.append((agent_name, input, user_id))
+        async def run_agent(agent_name, input, *, user_id, message_type):
+            calls.append((agent_name, input, user_id, message_type))
             try:
                 for output in outputs:
                     yield output
@@ -31,7 +32,7 @@ def boundary(monkeypatch):
                     raise error
             finally:
                 closed.append(True)
-        monkeypatch.setattr(reply_module, "run_agent", run_agent)
+        monkeypatch.setattr(runner, "run_agent", run_agent)
         return card, create, calls, closed
 
     return install
@@ -49,7 +50,7 @@ def test_reply_coalesces_burst_and_flushes_latest(boundary):
         AgentOutput(AgentStatus.COMPLETED, "结果如下"),
     ])
     asyncio.run(reply_module.reply("open-id", "用户问题"))
-    assert calls == [("main_agent", "用户问题", "open-id")]
+    assert calls == [("main_agent", "用户问题", "open-id", "user")]
     assert create.await_args.kwargs == {"receive_id": "open-id"}
     schema = create.await_args.args[0]
     elements = {item.get("element_id"): item for item in schema["body"]["elements"]}
@@ -94,7 +95,7 @@ def test_latest_generation_replaces_displayed_text(boundary, monkeypatch, final_
             await first_sent.wait()
             yield AgentOutput(AgentStatus.COMPLETED, final_content)
 
-        monkeypatch.setattr(reply_module, "run_agent", run_agent)
+        monkeypatch.setattr(runner, "run_agent", run_agent)
         card.patch_element.side_effect = patch_element
         await asyncio.wait_for(reply_module.reply("u", "q"), timeout=2)
 
@@ -132,7 +133,7 @@ def test_slow_card_does_not_block_agent_and_final_content_precedes_finish(bounda
             yield AgentOutput(AgentStatus.COMPLETED, "最终完整回答")
             agent_done.set()
 
-        monkeypatch.setattr(reply_module, "run_agent", run_agent)
+        monkeypatch.setattr(runner, "run_agent", run_agent)
         card.patch_element.side_effect = patch_element
         card.finish.side_effect = finish
         task = asyncio.create_task(reply_module.reply("u", "q"))
@@ -166,7 +167,7 @@ def test_tool_status_updates_while_agent_waits(boundary, monkeypatch):
             await status_sent.wait()
             yield AgentOutput(AgentStatus.COMPLETED, "回答")
 
-        monkeypatch.setattr(reply_module, "run_agent", run_agent)
+        monkeypatch.setattr(runner, "run_agent", run_agent)
         card.patch_element.side_effect = patch_element
         await asyncio.wait_for(reply_module.reply("u", "q"), timeout=2)
 
@@ -216,7 +217,7 @@ def test_stopping_reply_closes_background_reader(boundary, monkeypatch, cancel_r
             finally:
                 closed.append(True)
 
-        monkeypatch.setattr(reply_module, "run_agent", run_agent)
+        monkeypatch.setattr(runner, "run_agent", run_agent)
         if not cancel_reply:
             card.patch_element.side_effect = RuntimeError("update failed")
         task = asyncio.create_task(reply_module.reply("u", "q"))
@@ -245,3 +246,19 @@ def test_normal_finish_failure_is_not_hidden(boundary):
     card.finish.side_effect = RuntimeError("finish failed")
     with pytest.raises(RuntimeError, match="finish failed"):
         asyncio.run(reply_module.reply("u", "q"))
+
+
+@pytest.mark.parametrize("message", [
+    "审批已完成，请通知用户。",
+    [{"type": "text", "text": "请说明图片中的结果"},
+     {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}],
+])
+def test_send_agent_message_targets_agent_and_user_with_event(boundary, message):
+    card, create, calls, closed = boundary([AgentOutput(AgentStatus.COMPLETED, "通知内容")])
+    asyncio.run(runner.send_agent_message("notification_agent", message, user_id="recipient"))
+    assert calls == [("notification_agent", message, "recipient", "event")]
+    assert calls[0][1] is message
+    assert create.await_args.kwargs == {"receive_id": "recipient"}
+    assert call(CONTENT_ID, {"content": "通知内容"}) in card.patch_element.await_args_list
+    card.finish.assert_awaited_once()
+    assert closed == [True]

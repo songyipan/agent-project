@@ -36,6 +36,13 @@ CONFIG = {"configurable": {"thread_id": "ontology-update-test"}}
 
 
 @pytest.fixture(autouse=True)
+def notification_sender(monkeypatch):
+    sender = AsyncMock()
+    monkeypatch.setattr(nodes, "send_agent_message", sender)
+    return sender
+
+
+@pytest.fixture(autouse=True)
 def status_recorder(monkeypatch):
     recorder = AsyncMock()
     monkeypatch.setattr(nodes, "record_workflow_status", recorder)
@@ -205,7 +212,7 @@ def test_card_command_resumes_target_interrupt(monkeypatch, stage, decision):
 
 @pytest.mark.parametrize("stage", ["fde", "supervisor"])
 @pytest.mark.parametrize("decision", ["true", 1, {"approved": True}])
-def test_non_boolean_cannot_approve(monkeypatch, status_recorder, stage, decision):
+def test_non_boolean_cannot_approve(monkeypatch, status_recorder, notification_sender, stage, decision):
     update = AsyncMock()
     monkeypatch.setattr(nodes, "execute_sparql_update", update)
 
@@ -217,9 +224,11 @@ def test_non_boolean_cannot_approve(monkeypatch, status_recorder, stage, decisio
             result = await graph.ainvoke(Command(resume=True), CONFIG)
         assert_review(result, stage)
         count_before = status_recorder.await_count
+        notification_sender.reset_mock()
         with pytest.raises(ValueError, match="布尔值"):
             await graph.ainvoke(Command(resume=decision), CONFIG)
         assert status_recorder.await_count == count_before
+        notification_sender.assert_not_awaited()
 
     asyncio.run(run())
     update.assert_not_awaited()
@@ -249,7 +258,7 @@ def test_required_fields_are_checked_before_review(monkeypatch, user_lookup, fie
 
 @pytest.mark.parametrize("skip", [None, False, True])
 @pytest.mark.parametrize("same_roles", [(), ("fde",), ("supervisor",), ("fde", "supervisor")])
-def test_self_review_config_applies_to_each_stage(monkeypatch, user_lookup, status_recorder, skip, same_roles):
+def test_self_review_config_applies_to_each_stage(monkeypatch, user_lookup, status_recorder, notification_sender, skip, same_roles):
     update = AsyncMock()
     monkeypatch.setattr(nodes, "execute_sparql_update", update)
     inputs = INPUT.copy()
@@ -278,10 +287,130 @@ def test_self_review_config_applies_to_each_stage(monkeypatch, user_lookup, stat
 
     asyncio.run(run())
     assert status_recorder.await_count == 2 * len(expected)
+    recipients = []
+    for role in expected:
+        targets = [inputs["requester_open_id"]]
+        if role == "supervisor":
+            targets.insert(0, inputs["fde_open_id"])
+        recipients.extend(dict.fromkeys(targets))
+    assert [item.kwargs["user_id"] for item in notification_sender.await_args_list] == recipients
     update.assert_awaited_once_with(INPUT["sparql"])
     assert user_lookup.await_args_list == [
         call(inputs[f"{role}_open_id"]) for role in ("requester", "fde", "supervisor")
     ]
+
+
+@pytest.mark.parametrize("stage", ["fde", "supervisor"])
+@pytest.mark.parametrize("approved", [True, False])
+@pytest.mark.parametrize("same_recipient", [False, True])
+def test_review_result_notifications(monkeypatch, notification_sender, stage, approved, same_recipient):
+    update = AsyncMock()
+    monkeypatch.setattr(nodes, "execute_sparql_update", update)
+    inputs = INPUT.copy()
+    if same_recipient:
+        inputs["fde_open_id"] = inputs["requester_open_id"]
+
+    async def run():
+        graph = await factory()
+        graph.checkpointer = InMemorySaver()
+        await graph.ainvoke(inputs, CONFIG)
+        notification_sender.assert_not_awaited()
+        if stage == "supervisor":
+            await graph.ainvoke(Command(resume=True), CONFIG)
+        notification_sender.reset_mock()
+        await graph.ainvoke(Command(resume=approved), CONFIG)
+
+    asyncio.run(run())
+    recipients = [inputs["requester_open_id"]]
+    if stage == "supervisor" and not same_recipient:
+        recipients.insert(0, inputs["fde_open_id"])
+    assert [item.kwargs["user_id"] for item in notification_sender.await_args_list] == recipients
+    for sent in notification_sender.await_args_list:
+        assert sent.args[0] == "main_agent"
+        message = sent.args[1]
+        label = "FDE 审核" if stage == "fde" else "主管审核"
+        assert f"{label}已{'通过' if approved else '拒绝'}" in message
+        assert INPUT["title"] in message
+        assert INPUT["description"] in message
+        assert inputs[f"{stage}_open_id"] in message
+        assert "本体更新尚未执行" not in message
+
+
+def test_notification_failure_does_not_block_update_or_other_recipient(monkeypatch, notification_sender, caplog):
+    error = RuntimeError("notification unavailable")
+    update = AsyncMock()
+    monkeypatch.setattr(nodes, "execute_sparql_update", update)
+
+    async def send(agent_name, message, *, user_id):
+        if user_id == INPUT["fde_open_id"]:
+            raise error
+
+    async def run():
+        graph = await factory()
+        graph.checkpointer = InMemorySaver()
+        await graph.ainvoke(INPUT, CONFIG)
+        await graph.ainvoke(Command(resume=True), CONFIG)
+        await asyncio.gather(*nodes._notification_tasks)
+        notification_sender.reset_mock()
+        notification_sender.side_effect = send
+        result = await graph.ainvoke(Command(resume=True), CONFIG)
+        await asyncio.gather(*nodes._notification_tasks)
+        assert result["status"] == "completed"
+        assert not nodes._notification_tasks
+
+    asyncio.run(run())
+    update.assert_awaited_once_with(INPUT["sparql"])
+    assert [item.kwargs["user_id"] for item in notification_sender.await_args_list] == [
+        INPUT["fde_open_id"], INPUT["requester_open_id"],
+    ]
+    assert "本体更新审核结果通知失败" in caplog.text
+    assert INPUT["fde_open_id"] in caplog.text
+    assert "notification unavailable" in caplog.text
+
+
+@pytest.mark.parametrize("stage", ["fde", "supervisor"])
+@pytest.mark.parametrize("approved", [True, False])
+def test_notification_waiting_for_single_slot_does_not_block_review(monkeypatch, notification_sender, stage, approved):
+    update = AsyncMock()
+    monkeypatch.setattr(nodes, "execute_sparql_update", update)
+
+    async def run():
+        # 模拟 Server 只有一个运行名额：通知 Agent 必须等图的本轮运行退出。
+        slot = asyncio.Semaphore(1)
+        started = asyncio.Event()
+        delivered = []
+
+        async def send(agent_name, message, *, user_id):
+            started.set()
+            async with slot:
+                delivered.append(user_id)
+
+        graph = await factory()
+        graph.checkpointer = InMemorySaver()
+        await graph.ainvoke(INPUT, CONFIG)
+        if stage == "supervisor":
+            await graph.ainvoke(Command(resume=True), CONFIG)
+            await asyncio.gather(*nodes._notification_tasks)
+        notification_sender.side_effect = send
+        async with slot:
+            result = await asyncio.wait_for(graph.ainvoke(Command(resume=approved), CONFIG), timeout=2)
+            await asyncio.wait_for(started.wait(), timeout=2)
+            assert not delivered
+            assert nodes._notification_tasks
+            if not approved:
+                assert result["status"] == "rejected"
+            elif stage == "fde":
+                assert_review(result, "supervisor")
+            else:
+                assert result["status"] == "completed"
+        await asyncio.wait_for(asyncio.gather(*nodes._notification_tasks), timeout=2)
+        expected = [INPUT["requester_open_id"]]
+        if stage == "supervisor":
+            expected.insert(0, INPUT["fde_open_id"])
+        assert delivered == expected
+        assert not nodes._notification_tasks
+
+    asyncio.run(run())
 
 
 def test_interrupt_record_failure_propagates(monkeypatch, status_recorder):

@@ -1,10 +1,11 @@
-"""通过 Agent Server 运行 Agent，输出与消息渠道无关的展示快照。"""
+"""运行 Agent 并输出展示快照，或将回复通过飞书卡片发送给用户。"""
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from enum import StrEnum, unique
-from typing import cast
+from typing import Literal, cast
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
@@ -13,9 +14,11 @@ from langgraph_sdk.schema import Input, StreamPart
 from pydantic import JsonValue
 
 from deal_pilot.config.agent_settings import agent_settings
+from deal_pilot.feishu.api import Card
 from deal_pilot.security.agent_token import create_agent_token
 
 SUBAGENT_CONTENT_LIMIT = 200
+CARD_UPDATE_INTERVAL = 0.2
 
 
 @unique
@@ -153,10 +156,12 @@ async def run_agent(
     input: str | list[dict[str, JsonValue]],
     *,
     user_id: str,
+    message_type: Literal["user", "event"] = "user",
 ) -> AsyncGenerator[AgentOutput, None]:
     """运行 Agent，逐次返回状态和单次模型生成累计 Markdown 的独立快照。
 
     user_id 必须由可信业务入口提供，不能取自模型参数或未验证的外部输入。
+    input 的字符串或内容块原样传入；message_type 写入 additional_kwargs.type。
     同一用户、同一 Agent 固定使用一个线程，并由 Server 排队执行。
     父、子 Agent 的思考、回复和工具事件统一输出；并行生成分别累计正文。
     子 Agent 正文超过 200 字符时截断展示并追加省略号，主 Agent 正文完整保留。
@@ -196,7 +201,11 @@ async def run_agent(
             stream = client.runs.stream(
                 thread_id,
                 agent_name,
-                input=cast(Input, {"messages": [{"role": "user", "content": input}]}),
+                input=cast(Input, {"messages": [{
+                    "role": "user",
+                    "content": input,
+                    "additional_kwargs": {"type": message_type},
+                }]}),
                 stream_mode=["events", "updates"],
                 stream_subgraphs=True,
                 multitask_strategy="enqueue",
@@ -254,3 +263,65 @@ async def run_agent(
     except httpx.RequestError:
         state.set_status(AgentStatus.FAILED, reason="Agent Server 连接异常")
     yield state.snapshot()
+
+
+async def send_agent_message(
+    agent_name: str,
+    message: str | list[dict[str, JsonValue]],
+    *,
+    user_id: str,
+    message_type: Literal["user", "event"] = "event",
+) -> None:
+    """运行指定 Agent，将状态和回复通过飞书流式卡片发送给用户。
+
+    message 支持字符串或 Content Block 数组，默认作为程序事件发送。
+    user_id 是可信业务入口提供的飞书 OpenID，同时用于 Agent 身份与卡片接收人。
+    等待本次运行和卡片收尾，不负责事件监听、定时调度或后台任务托管。
+    """
+    # 卡片结构和状态文案引用本模块的 AgentStatus，延迟导入避免循环依赖。
+    from deal_pilot.event.message.card_schema import create_card_json, CONTENT_ID, STATUS_ID
+    from deal_pilot.event.message.status import CardStatus
+
+    card = await Card.create(
+        create_card_json(),
+        receive_id=user_id,
+    )
+    content = ""
+    status_text = CardStatus(AgentStatus.PROCESSING).get_text()
+    stream = run_agent(agent_name, message, user_id=user_id, message_type=message_type)
+    latest = AgentOutput(AgentStatus.PROCESSING)
+
+    async def read_agent_output() -> None:
+        nonlocal latest
+        # 持续读取，只保留最新快照，不等待飞书请求，也不积压中间版本。
+        async for output in stream:
+            latest = output
+
+    async def update_card() -> None:
+        nonlocal content, status_text
+        # 固定本次快照，避免请求期间新输出使正文与状态对应不上。
+        output = latest
+        if output.content != content:
+            await card.patch_element(CONTENT_ID, {"content": output.content or " "})
+            content = output.content
+        current_status = CardStatus(output.status, output.payload).get_text()
+        if current_status != status_text:
+            await card.patch_element(
+                STATUS_ID, {"content": f"<font color='grey'>{current_status}</font>"}
+            )
+            status_text = current_status
+
+    reader = asyncio.create_task(read_agent_output())
+    try:
+        while not reader.done():
+            # 到刷新间隔或 Agent 结束时更新；超时不会取消读取任务。
+            await asyncio.wait({reader}, timeout=CARD_UPDATE_INTERVAL)
+            await update_card()
+        await reader
+        # Agent 可能在飞书请求期间结束，收尾前再提交最新完整内容。
+        await update_card()
+    finally:
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+        await stream.aclose()
+        await card.finish()

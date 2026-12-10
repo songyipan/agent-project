@@ -5,7 +5,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `shared.py` | 从 LangGraph configurable 读取 thread_id 和认证用户 ID |
-| `run_agent.py` | 通过 LangGraph SDK 排队运行 Agent，统一父子 Agent 事件，按单次模型生成累计正文；定义共用状态枚举 |
+| `run_agent.py` | 通过 LangGraph SDK 排队运行 Agent，统一父子 Agent 事件，按单次模型生成累计正文；定义共用状态枚举；`send_agent_message` 将回复发送为飞书卡片 |
 | `create_model.py`、`reasoning_chat_model.py` | 模型创建、会话路由头和 reasoning 响应适配 |
 | `trace_wrapper.py` | Agent 工厂的 Langfuse 追踪包装 |
 | `func_tools.py` | 同步与异步函数的进程内缓存 |
@@ -29,12 +29,22 @@
 
 - `run_agent.py` 定义 `AgentStatus(StrEnum)`，包含处理中、思考中、回复中、调用工具、已完成、失败六种状态；`AgentOutput` 为 dataclass，包含 `status`、默认空字符串的 `content` 和默认独立空字典的 `payload`，不依赖飞书卡片模块。
 - `content` 来自当前事件所属单次模型生成截至当前的 Markdown，不跨模型调用拼接，也不包含聊天历史。主 Agent 正文完整保留；子 Agent 正文超过 `SUBAGENT_CONTENT_LIMIT = 200` 个字符时仅展示开头 200 字符并追加 `…`，恰好 200 字符不加省略号。内部仍累计完整正文，仅展示快照截断，后续追加内容若不改变快照则不重复输出。工具执行与思考期间保留上一段正文，新生成首次输出正文时替换；并行生成按模型调用 ID 独立累计，事件切换时展示对应调用的正文。`payload` 承载当前状态信息，工具名使用 `tool_name`，失败原因使用 `reason`。这些是数据契约，dataclass 不提供运行时字段校验。
-- `run_agent(agent_name, input, *, user_id)` 是异步生成器；input 支持字符串或 content block 字典列表。user_id 由可信业务入口传入，函数不识别其来源；通过 `security/agent_token.py` 签发短期 JWT，使用 `config/agent_settings.py` 中的 Server 地址连接，不能直接暴露成按任意 ID 代用户运行的外部接口。
+- `run_agent(agent_name, input, *, user_id, message_type="user")` 是异步生成器。input 支持字符串或 content block 字典列表，原样传递。`message_type` 为 `Literal["user", "event"]`，写入 HumanMessage 的 `additional_kwargs.type`，供结构化消息中间件识别来源，不改变消息 role。user_id 由可信业务入口传入，函数不识别其来源；通过 `security/agent_token.py` 签发短期 JWT，使用 `config/agent_settings.py` 中的 Server 地址连接，不能直接暴露成按任意 ID 代用户运行的外部接口。
 - 使用 agent_name 与 user_id 的确定性 UUID5 复用线程，创建时 `if_exists="do_nothing"`，运行时 `multitask_strategy="enqueue"`。队列由 Server 管理，不执行客户端手动检查点清理。长流不设读取超时；提前关闭生成器释放连接，`on_disconnect="continue"` 保留已提交运行，取消不转换成成功或 FAILED。
 - 目标：调用方统一消费父、子 Agent 活动，避免跨生成混合正文。选定方案：SDK v1 events/updates 配合 `stream_subgraphs=True`，父子层级均适配 model/tools 节点；模型调用 ID 仅用于内部累计，不向调用方暴露层级。原因：循环调用和并行子 Agent 均能使用相同展示接口。实现状态：已实现并通过本地事件及 Mock HTTP 测试，未进行真实 Server 联调。
 - 父、子 Agent 的 model 开始事件返回思考中，正文返回回复中，实际 tools 节点工具开始/结束更新状态并跟踪并行工具；仍忽略 reasoning 正文、隐藏事件及中间件模型输出。顶层或带 namespace 的 updates 中，model 的 `structured_response.answer` 替换正文，不阻止后续父子 Agent 生成继续输出。模型事件通过 `langgraph_checkpoint_ns` 中的 `|` 区分嵌套 Agent；结构化更新通过 `updates|<namespace>` 的非空命名空间区分。子 Agent 的流片段、最终模型消息和结构化 answer 均应用同一截断规则。适配当前 LangChain/Deep Agents 的 model/tools 节点契约，自定义图采用不同节点名时需扩展适配。子 Agent 或单次模型结束不返回已完成，只有整个 Run 成功才完成。
 - 只输出发生变化的快照，流结束后查询本次 run_id，只有 status=success 才返回已完成，避免读取下一轮线程状态。HTTP/运行失败返回适合展示的固定原因并保留部分正文，不透出服务原始异常；配置、参数和编程错误直接抛出。最终查询重新签发令牌；SDK 自动重连仍使用建立流时的令牌，长时间执行中断后可能因过期而失败，不保证断线续传。
-- `tests/units/test_run_agent.py` 使用真实 SDK + Mock HTTP，覆盖多次模型生成替换、并行独立累计、嵌套思考/工具及结构化结果后的继续生成，以及子 Agent 199/200/201 字符边界、截断后去重和主 Agent 完整输出；以本地 Fake 模型和真实 LangChain 父子 Agent、Server 序列化器校验事件适配。已由 event/message/reply.py 调用；未验证真实 Server 排队、租户或模型行为。
+- `tests/units/test_run_agent.py` 使用真实 SDK + Mock HTTP，覆盖多次模型生成替换、并行独立累计、嵌套思考/工具及结构化结果后的继续生成，以及子 Agent 199/200/201 字符边界、截断后去重和主 Agent 完整输出；以本地 Fake 模型和真实 LangChain 父子 Agent、Server 序列化器校验事件适配。另覆盖来源类型经 SDK 序列化、LangChain 消息还原后仍保留，字符串和内容块不变。已由 `send_agent_message` 调用，未验证真实 Server 排队、租户或模型行为。
+
+## Agent 飞书消息发送
+
+- `send_agent_message(agent_name, message, *, user_id, message_type="event") -> None` 等待发送完成。message 支持字符串或 Content Block 字典数组，并原样传入 `run_agent`。默认 `event` 表示程序事件；用户回复由 `event/message/reply.py` 显式传 `user`。`user_id` 同时作为运行身份和飞书单聊接收人，必须是可信业务入口提供的 OpenID。
+- 与 `run_agent` 共用用户/Agent 固定线程及 Server 排队。不提供事件监听、定时调度、后台任务托管、重试或通知去重。
+- 复用现有 Card 和 `event/message` 中的卡片结构、状态文案。后两者在函数内延迟导入，避免它们引用 `AgentStatus` 时形成循环导入。
+- 发送函数创建并单聊投递 Card，独立读取任务持续消费 `run_agent`，只保留最新 `AgentOutput` 快照。主任务每隔 `CARD_UPDATE_INTERVAL = 0.2` 秒或读取结束时串行刷新卡片。使用 `CardStatus` 显示状态、工具名及失败原因。正文和状态都用 `Card.patch_element` 更新，只更新变化的内容；空正文用空格清空显示。正常结束时再提交最新完整快照，最后 `await finish`。
+- 使用一个读取任务与一个串行刷新循环，只保留一层 try/finally。读取异常向上传播；finally 取消并等待读取任务退出，再依次关闭流和卡片。Agent 返回 FAILED 时照常展示。收尾自身抛错仍可能覆盖原异常。
+- 目标：用户回复和程序主动通知共用发送能力。选定方案：在 `run_agent.py` 提供 `send_agent_message`，reply 只指定 main_agent 和 user 并调用。实现状态：本地 Mock 验证，已由 `ontology_update` 审核节点调用，并由调用方按收件人 OpenID 去重。未接入定时任务，未做真实飞书、Server 或模型联调。
+- `tests/units/test_message_reply.py` 通过 Mock Card 和 `run_agent` 覆盖两类入口的参数、内容块透传、突发合并、慢请求期间持续读取、周期状态、最终刷新顺序以及失败、取消和收尾。
 
 ## 缓存契约
 
