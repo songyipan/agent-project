@@ -1,0 +1,30 @@
+{
+  "python_version": "3.13",
+  "source": {
+    "kind": "uv",
+    "root": "."
+  },
+  "graphs": {
+    "main_agent": "deal_pilot.agents.main:factory_with_trace",
+    "delete_old_trace": "deal_pilot.graphs.delete_old_trace:graph",
+    "feishu_doc_index": "deal_pilot.graphs.feishu_doc_index.graph:factory_with_trace",
+    "ontology_update": "deal_pilot.graphs.ontology_update.graph:factory_with_trace",
+    "retrieve_agent": "deal_pilot.agents.retrieve_agent:factory_with_trace"
+  },
+  "env": ".env",
+  "checkpointer": {
+    "ttl": {
+      "strategy": "keep_latest",
+      "default_ttl": 60,
+      "sweep_interval_minutes": 5
+    }
+  },
+  "auth": {
+    "path": "deal_pilot.security.auth:auth",
+    "disable_studio_auth": true
+  },
+  "http": {
+    "app": "deal_pilot.app.main:app",
+    "enable_custom_route_auth": false
+  }
+}

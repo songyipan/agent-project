@@ -1,0 +1,376 @@
+name: deal-pilot
+services:
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4
+    restart: always
+    depends_on: &langfuse-depends-on
+      langfuse-postgres:
+        condition: service_healthy
+      langfuse-minio:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-clickhouse:
+        condition: service_healthy
+    environment: &langfuse-worker-env
+      NEXTAUTH_URL: http://localhost:3000
+      DATABASE_URL: postgresql://root:123456@langfuse-postgres:5432/postgres
+      SALT: "RVuAZ+bRLoevuDIkTEBVh4+1PwyqzMqdJX/JkpoakJc="
+      ENCRYPTION_KEY: "44ad9d6e24f2a9767db8e26b8de1234a0b755f3f22d4c67a5a5e139029a6cc17"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_USER: root
+      CLICKHOUSE_PASSWORD: "123456"
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: root
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: "12345678"
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: root
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: "12345678"
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_BATCH_EXPORT_ENABLED: "true"
+      LANGFUSE_S3_BATCH_EXPORT_BUCKET: langfuse
+      LANGFUSE_S3_BATCH_EXPORT_REGION: auto
+      LANGFUSE_S3_BATCH_EXPORT_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_BATCH_EXPORT_EXTERNAL_ENDPOINT: http://localhost:9000
+      LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID: root
+      LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY: "12345678"
+      LANGFUSE_S3_BATCH_EXPORT_FORCE_PATH_STYLE: "true"
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: 6379
+      # Langfuse 事务邮件：成员邀请、密码重置、批量导出完成通知
+      SMTP_CONNECTION_URL: ${LANGFUSE_SMTP_CONNECTION_URL:-}
+      EMAIL_FROM_ADDRESS: ${LANGFUSE_EMAIL_FROM_ADDRESS:-}
+      # Langfuse Ask AI：复用项目现有的 OpenAI 兼容模型配置
+      LANGFUSE_AI_PROVIDER: openai
+      LANGFUSE_AI_MODEL: ${LANGFUSE_OPENAI_DEFAULT_MODEL:-}
+      LANGFUSE_AI_SMALL_MODEL: ${LANGFUSE_OPENAI_DEFAULT_MODEL:-}
+      LANGFUSE_AI_API_KEY: ${LANGFUSE_OPENAI_API_KEY:-}
+      LANGFUSE_AI_BASE_URL: ${LANGFUSE_OPENAI_BASE_URL:-}
+      LANGFUSE_WEBHOOK_WHITELISTED_HOST: ${LANGFUSE_WEBHOOK_WHITELISTED_HOST}
+
+  langfuse-web:
+    image: docker.langfuse.com/langfuse/langfuse:4
+    restart: always
+    depends_on: *langfuse-depends-on
+    ports:
+      - 3000:3000
+    environment:
+      <<: *langfuse-worker-env
+      NEXTAUTH_SECRET: "qdP9/aeqtuYFR45IiGxB/8SaGeqqCqYPaUUgemrbung="
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://langfuse-minio:9000
+
+  langfuse-clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:25.12
+    restart: always
+    # 使用Linux用户组101的用户101运行，这是clickhouse官方建议，其实删了也可以
+    # 有一些细节差异，不用管它，留着便是
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: root
+      CLICKHOUSE_PASSWORD: 123456
+    volumes:
+      - langfuse_clickhouse_data:/var/lib/clickhouse
+      - langfuse_clickhouse_logs:/var/log/clickhouse-server
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 1s
+
+  langfuse-minio:
+    image: cgr.dev/chainguard/minio
+    restart: always
+    entrypoint: sh # 容器启动时通过 sh(shell) 执行 command 中配置的命令
+    # 容器启动时执行的命令
+    # mkdir -p /data/langfuse: 为 langfuse 创建存储桶
+    # minio server --address ":9000" --console-address ":9001" /data
+    # 启动 minio 服务，所有的存储桶位置：/data
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: root
+      MINIO_ROOT_PASSWORD: 12345678
+    ports: # 宿主端口映射
+      - 9000:9000
+      - 9001:9001
+    volumes:
+      - langfuse_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 1s
+      timeout: 5s
+      retries: 5
+      start_period: 1s
+
+  langfuse-redis:
+    image: docker.io/redis:7
+    restart: always
+    volumes:
+      - langfuse_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+
+  # 专为 langfuse 使用的 postgres 数据库
+  langfuse-postgres:
+    image: docker.io/postgres:17
+    # 重启策略
+    # no: 不自动重启，默认值
+    # on-failure: 只有容器以非 0 状态码异常退出时才重启
+    # always: 不管正常退出还是异常退出，都会自动重启
+    # unless-stopped: 手动停止容器后，Docker服务重启仍然保持停止
+    restart: always
+    healthcheck: # 健康检查
+      # 运行命令，命令运行成功会将该容器标记为健康
+      test: ["CMD-SHELL", "pg_isready -U root -d postgres"]
+      interval: 3s # 每隔三秒钟运行一次
+      timeout: 3s # 最多等待命令执行3秒
+      retries: 10 # 超时或失败后重试的次数
+    environment: # 启动容器时向它注入环境变量
+      POSTGRES_USER: root # 账号
+      POSTGRES_PASSWORD: 123456 # 密码
+      POSTGRES_DB: postgres # 默认数据库
+      TZ: Asia/Shanghai # 容器操作系统时区
+      PGTZ: Asia/Shanghai # 客户端会话的时区
+    volumes:
+      # 数据保存到卷柜 langfuse_postgres_data（必须在volumes中有声明）
+      - langfuse_postgres_data:/var/lib/postgresql/data
+
+  litellm:
+    image: litellm/litellm-database:v1.106.4
+    restart: always
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    ports:
+      - 4000:4000
+    volumes:
+      - ./litellm-config.yaml:/app/config.yaml:ro
+    environment:
+      LITELLM_MASTER_KEY: "sk-d09e0b617046b7d70e5b25ae2da70a5c1154ac2f4d89ad8a1a77447edb77e3b9"
+      LITELLM_SALT_KEY: "9374353240238ada8024ec6cc7d8599cb755ec837a60f7d3958c62be877a8032"
+      UI_USERNAME: admin
+      UI_PASSWORD: 123456
+      DATABASE_URL: postgresql://root:123456@litellm_postgres:5432/postgres
+      STORE_MODEL_IN_DB: "True"
+      STORE_PROMPTS_IN_SPEND_LOGS: "True"
+      LANGFUSE_TRACING_ENVIRONMENT: gateway
+      OTEL_ENVIRONMENT_NAME: gateway
+      REDIS_HOST: litellm_redis
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+    depends_on:
+      litellm_postgres:
+        condition: service_healthy
+      litellm_redis:
+        condition: service_healthy
+
+  litellm_postgres:
+    image: docker.io/postgres:17
+    restart: always
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: postgres
+    volumes:
+      - litellm_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  litellm_redis:
+    image: docker.io/redis:7
+    restart: always
+    volumes:
+      - litellm_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+
+  nacos:
+    image: nacos/nacos-server:v3.2.4-slim
+    restart: always
+    environment:
+      MODE: standalone
+      FUNCTION_MODE: all
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_TOKEN: RiVYR9ZY5TKK7gg6089izg65CfwNN3v9h8zemw0OgvnRJsR2CINORJ5FTTpuOYrL
+      NACOS_AUTH_IDENTITY_KEY: serverIdentity
+      NACOS_AUTH_IDENTITY_VALUE: a820b4504731b71773ba2e711eb09496e8456ea4321c7856
+    ports:
+      - "127.0.0.1:8080:8080" # 控制台
+      - "127.0.0.1:8848:8848" # HTTP 客户端 API
+      - "127.0.0.1:9848:9848" # gRPC 客户端通信
+    volumes:
+      - type: volume
+        source: nacos_data
+        target: /home/nacos/data
+        volume:
+          nocopy: true
+      - nacos_logs:/home/nacos/logs
+      # 插件启停状态：修改本地 JSON 后重启 Nacos 生效。
+      - type: bind
+        source: ./docker/nacos/plugin-states.json
+        target: /home/nacos/data/plugin/plugin-states.json
+        bind:
+          create_host_path: false
+
+  opensandbox-server:
+    image: docker.io/opensandbox/server:release-1.1.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SANDBOX_CONFIG_PATH: /etc/opensandbox/config.toml
+      OPENSANDBOX_SERVER_API_KEY: ${OPEN_SANDBOX_API_KEY:?Set OPEN_SANDBOX_API_KEY in .env}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./opensandbox_config.toml:/etc/opensandbox/config.toml:ro
+      - opensandbox_server_data:/root/.opensandbox
+
+  # Milvus Standalone：独立的元数据与对象存储，不复用共享 MinIO。
+  milvus:
+    image: milvusdb/milvus:v3.0.2
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      TZ: Asia/Shanghai
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: milvus-minio:9000
+      MINIO_REGION: us-east-1
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: minioadmin
+    ports:
+      - "127.0.0.1:19530:19530" # SDK / gRPC
+      - "127.0.0.1:9091:9091" # 健康检查与 WebUI
+    volumes:
+      # 使用新命名卷，避免加载其他练习留下的 milvus_data。
+      - milvus_standalone_data:/var/lib/milvus
+      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml:ro
+    depends_on:
+      milvus-etcd:
+        condition: service_healthy
+      milvus-minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    restart: unless-stopped
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command:
+      - etcd
+      - --advertise-client-urls=http://milvus-etcd:2379
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --data-dir=/etcd
+    volumes:
+      - milvus_standalone_etcd_data:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  milvus-minio:
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    restart: unless-stopped
+    command: ["minio", "server", "/minio_data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_BROWSER_REDIRECT_URL: http://localhost:19001
+    ports:
+      - "127.0.0.1:19000:9000" # Milvus 专用对象存储 API
+      - "127.0.0.1:19001:9001" # Milvus 专用 MinIO 控制台
+    volumes:
+      - milvus_standalone_minio_data:/minio_data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # GraphDB：领域本体存储与 SPARQL 查询，未配置许可证时使用 Free 模式。
+  graphdb:
+    image: ontotext/graphdb:11.5.2
+    restart: unless-stopped
+    mem_limit: 4g
+    environment:
+      TZ: Asia/Shanghai
+      # 为 JVM 原生内存和其他开销保留空间，不将容器上限全部分配给堆。
+      GDB_JAVA_OPTS: "-Xms512m -Xmx2g -Duser.timezone=Asia/Shanghai"
+    ports:
+      - "127.0.0.1:7200:7200" # Workbench 与 HTTP / SPARQL API
+    volumes:
+      - graphdb_data:/opt/graphdb/home
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:7200/rest/repositories"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # 共享对象存储，用于保存 Agent 生成的产物、用户上传的文件
+  shared-minio:
+    image: cgr.dev/chainguard/minio
+    restart: always
+    entrypoint: sh
+    command: -c 'minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: root
+      MINIO_ROOT_PASSWORD: "12345678"
+      MINIO_BROWSER_REDIRECT_URL: http://localhost:9003
+    ports:
+      - "9002:9000" # 对象存储 API
+      - "9003:9001" # 管理控制台
+    volumes:
+      - shared_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 1s
+      timeout: 5s
+      retries: 5
+      start_period: 1s
+
+volumes:
+  langfuse_clickhouse_data:
+  langfuse_clickhouse_logs:
+  langfuse_minio_data:
+  langfuse_redis_data:
+  langfuse_postgres_data:
+  litellm_postgres_data:
+  litellm_redis_data:
+  nacos_data:
+  nacos_logs:
+  opensandbox_server_data:
+  shared_minio_data:
+  milvus_standalone_data:
+  milvus_standalone_etcd_data:
+  milvus_standalone_minio_data:
+  graphdb_data:

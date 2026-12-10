@@ -1,0 +1,50 @@
+@prefix ex: <https://duyiedu.com/supply-chain#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+
+# 定义类
+ex:车型 a owl:Class .
+ex:电池包 a owl:Class .
+ex:零部件 a owl:Class .
+ex:芯片 a owl:Class ;
+    rdfs:subClassOf ex:零部件 .
+ex:供应商 a owl:Class .
+
+# 定义对象属性（关系）
+ex:使用电池包 a owl:ObjectProperty ;
+    rdfs:domain ex:车型 ;
+    rdfs:range ex:电池包 .
+
+ex:包含芯片 a owl:ObjectProperty ;
+    rdfs:domain ex:电池包 ;
+    rdfs:range ex:芯片 .
+
+ex:由其供货 a owl:ObjectProperty ;
+    rdfs:domain ex:芯片 ;
+    rdfs:range ex:供应商 .
+
+# 定义数据属性（字面量属性）
+ex:型号 a owl:DatatypeProperty ;
+    rdfs:domain ex:芯片 ;
+    rdfs:range xsd:string .
+
+ex:名称 a owl:DatatypeProperty ;
+    rdfs:domain ex:供应商 ;
+    rdfs:range xsd:string .
+
+# 定义个体（类的实例）
+ex:甲公司 a owl:NamedIndividual, ex:供应商 ;
+    ex:名称 "甲公司" .
+
+ex:C型芯片 a owl:NamedIndividual, ex:芯片 ;
+    ex:由其供货 ex:甲公司 ;
+    ex:型号 "C" .
+
+ex:B型电池包 a owl:NamedIndividual, ex:电池包 ;
+    ex:包含芯片 ex:C型芯片 .
+
+ex:星河S1 a owl:NamedIndividual, ex:车型 ;
+    ex:使用电池包 ex:B型电池包 .

@@ -1,0 +1,96 @@
+"""卡片回调的业务输入验证。"""
+
+from typing import cast
+
+from deal_pilot.feishu.event import FeishuEvent
+from deal_pilot.graphs.workflow.registry import WORKFLOWS, WorkflowName
+from deal_pilot.graphs.workflow.service import _get_client
+
+
+async def validate_callback(event: FeishuEvent) -> str | None:
+    """先检查表单，再核验工作流；空单选返回提示，非法工作流或无权限则抛错。"""
+    validators = [_validate_custom_single_select]
+    for validator in validators:
+        error = validator(event)
+        if error is not None:
+            return error
+
+    await _validate_workflow_callback(event)
+    return None
+
+
+def get_workflow_context(event: FeishuEvent) -> tuple[WorkflowName, str, str] | None:
+    """读取工作流路由；无关联字段表示普通卡片，部分缺失或非法则报错。"""
+    body = event.payload.get("event")
+    action = body.get("action") if isinstance(body, dict) else None
+    value = action.get("value") if isinstance(action, dict) else None
+    payload = value.get("payload") if isinstance(value, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    if not any(key in payload for key in ("workflow_name", "thread_id", "interrupt_id")):
+        return None
+    workflow_name = payload.get("workflow_name")
+    if not isinstance(workflow_name, str) or workflow_name not in WORKFLOWS:
+        raise ValueError("卡片回调缺少有效的 workflow_name")
+    thread_id = payload.get("thread_id")
+    interrupt_id = payload.get("interrupt_id")
+    if not isinstance(thread_id, str) or not thread_id.strip():
+        raise ValueError("卡片回调缺少有效的 thread_id")
+    if not isinstance(interrupt_id, str) or not interrupt_id.strip():
+        raise ValueError("卡片回调缺少有效的 interrupt_id")
+    return cast(WorkflowName, workflow_name), thread_id, interrupt_id
+
+
+async def _validate_workflow_callback(event: FeishuEvent) -> None:
+    """更新卡片前核对 Server 上的工作流、中断和处理人，非法提交直接抛错。"""
+    context = get_workflow_context(event)
+    if context is None:
+        return
+    workflow_name, thread_id, interrupt_id = context
+    body = event.payload.get("event")
+    operator = body.get("operator") if isinstance(body, dict) else None
+    open_id = operator.get("open_id") if isinstance(operator, dict) else None
+    if not isinstance(open_id, str) or not open_id.strip():
+        raise ValueError("卡片交互回调缺少操作人的 open_id")
+    async with _get_client() as client:
+        thread = await client.threads.get(thread_id)
+    metadata = thread.get("metadata")
+    if not isinstance(metadata, dict) or metadata.get("workflow_name") != workflow_name:
+        raise ValueError("卡片与线程所属工作流不匹配")
+    if thread.get("status") != "interrupted":
+        raise ValueError("工作流当前没有待处理的中断")
+    for pending_list in thread.get("interrupts", {}).values():
+        for pending in pending_list:
+            if pending["id"] != interrupt_id:
+                continue
+            config = WORKFLOWS[workflow_name].build_card(pending["value"])
+            if open_id != config.open_id:
+                raise PermissionError("当前操作人不是此中断的处理人")
+            WORKFLOWS[workflow_name].build_command(event)
+            return
+    raise ValueError("卡片对应的中断已失效或不存在")
+
+
+def _validate_custom_single_select(event: FeishuEvent) -> str | None:
+    """验证允许自定义内容的单选表单至少填写一项。"""
+    body = event.payload.get("event")
+    action = body.get("action") if isinstance(body, dict) else None
+    if not isinstance(action, dict):
+        raise ValueError("卡片交互回调缺少 action")
+    value = action.get("value") or {}
+    form = action.get("form_value") or {}
+    if not isinstance(value, dict) or not isinstance(form, dict):
+        raise ValueError("卡片交互回调的 value 和 form_value 必须是对象")
+    if value.get("kind") != "single_select":
+        return None
+    if not value.get("allow_custom", "custom_text" in form):
+        return None
+
+    choice = form.get("choice")
+    custom_text = form.get("custom_text")
+    has_choice = isinstance(choice, str) and bool(choice.strip())
+    has_custom_text = isinstance(custom_text, str) and bool(custom_text.strip())
+    if not has_choice and not has_custom_text:
+        return "请至少选择一个选项，或填写自定义内容。"
+
+    return None
