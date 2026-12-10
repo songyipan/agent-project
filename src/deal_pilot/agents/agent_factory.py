@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, final
 
 from deepagents import (
     AsyncSubAgent,
@@ -10,23 +10,45 @@ from deepagents import (
     create_deep_agent,
 )
 from deepagents.backends import BackendProtocol
+from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT
 from langchain.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from deal_pilot.backends.sandbox_backend import SandboxBackend
 from deal_pilot.config.nacos.nacos_agent_spec import get_agent_spec
 from deal_pilot.config.nacos.nacos_schemas import AgentSpec
-from langchain_core.runnables import Runnable
+from langchain_core.runnables import Runnable, RunnableLambda
+from langchain.messages import AnyMessage, HumanMessage
+from deal_pilot.middlewares import get_common_middlewares
 from deal_pilot.utils.create_model import create_model
 from deal_pilot.tools import get_tools
 import asyncio
 from deal_pilot.utils.func_tools import func_cache
 from importlib import import_module
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, AgentState, Runtime, before_agent
 from langchain.agents.structured_output import ResponseFormat
 
 _AGENT_FACTORIES = {
     "retrieve_agent": "deal_pilot.agents.retrieve_agent",
 }
+
+
+def _subagent_input(state: AgentState) -> AgentState:
+    """在委派边界标记本次任务，保留正文供检索等业务中间件使用。"""
+    messages = list(state["messages"])
+    if messages and isinstance(messages[-1], HumanMessage):
+        task = messages[-1]
+        messages[-1] = task.model_copy(update={
+            "additional_kwargs": {**task.additional_kwargs, "type": "event"},
+        })
+    return {**state, "messages": messages}
+
+
+@before_agent
+async def _general_purpose_input(
+    state: AgentState, runtime: Runtime,
+) -> dict[str, list[AnyMessage]]:
+    """通用子 Agent 仅用于接收主 Agent 委派的任务。"""
+    return {"messages": _subagent_input(state)["messages"][-1:]}
 
 
 class AgentFactory(ABC):
@@ -131,12 +153,21 @@ class AgentFactory(ABC):
         subagents: list[dict],
         skills: list[str],
     ) -> Runnable:
+        child_agents = list(self.get_subagents(subagents) or [])
+        # 显式配置默认通用子 Agent，框架不会自动继承主 Agent 的自定义中间件。
+        if not any(child["name"] == "general-purpose" for child in child_agents):
+            general_purpose: SubAgent = {
+                **GENERAL_PURPOSE_SUBAGENT,
+                "middleware": [_general_purpose_input, *get_common_middlewares()],
+                "skills": [f"/shared/skills/{self.name}"] if skills else [],
+            }
+            child_agents.insert(0, general_purpose)
         config = {
             "model": model,
             "system_prompt": system_prompt,
             "tools": tools,
             "state_schema": self.get_state_schema(),
-            "subagents": self.get_subagents(subagents),
+            "subagents": child_agents,
             "middleware": self.get_middlewares(),
             "backend": self.get_backend(),
             "response_format": self.get_response_format(),
@@ -150,13 +181,24 @@ class AgentFactory(ABC):
     def get_backend(self) -> BackendProtocol | None:
         return SandboxBackend()
 
+    @final
     def get_middlewares(self) -> Sequence[AgentMiddleware]:
+        """统一组合业务与通用中间件；子类只覆盖 get_business_middlewares。"""
+        return [*self.get_business_middlewares(), *get_common_middlewares()]
+
+    def get_business_middlewares(self) -> Sequence[AgentMiddleware]:
         return []
 
     def get_subagents(
         self, subagent_configs: list[dict]
     ) -> Sequence[SubAgent | CompiledSubAgent | AsyncSubAgent] | None:
-        return [CompiledSubAgent(**config) for config in subagent_configs]
+        return [
+            CompiledSubAgent(**{
+                **config,
+                "runnable": RunnableLambda(_subagent_input) | config["runnable"],
+            })
+            for config in subagent_configs
+        ]
 
     def get_state_schema(self) -> type[DeepAgentState] | None:
         return DeepAgentState

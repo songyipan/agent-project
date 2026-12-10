@@ -17,7 +17,7 @@ class MainAgentFactory(AgentFactory):
     def get_state_schema(self) -> type[DeepAgentState] | None:
         return MainAgentState
 
-    def get_middlewares(self) -> Sequence[AgentMiddleware[Any, None, Any]]:
+    def get_business_middlewares(self) -> Sequence[AgentMiddleware[Any, None, Any]]:
         return [turn_summary, OntologyContextMiddleware()]
 
 

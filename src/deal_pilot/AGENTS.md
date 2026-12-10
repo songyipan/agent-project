@@ -6,6 +6,7 @@
 
 ## 主要调用关系
 
+- 业务对话 Agent 的创建入口统一接入 `middlewares.get_common_middlewares()`。主、检索工厂由 `get_middlewares()` 合并业务与通用列表；编译子 Agent 沿用自己的工厂，general-purpose 显式配置通用列表。结构化消息只转换模型请求副本，字符串与多模态均保留原始状态，程序生成的输入标记为 event。
 - `langgraph.json` → `agents/main.py:factory_with_trace` → `utils/trace_wrapper.py` → `AgentFactory.factory()`。
 - 独立入口 `agents/retrieve_agent.py:factory_with_trace` 使用检索工厂覆盖的 `factory()`，通过 LangChain `create_agent` 组装，不加载 Skill、子 Agent 或沙箱后端，挂载 `middlewares/retrieve_context.py` 与 `middlewares/ontology_context.py`。检索中间件执行前读取 Nacos `rag_config.retriever` 并显式传给 `rag/retriever/feishu_doc/feishu_doc_retriever.py:search`，将检索结果追加到 messages 后交给模型；本体中间件每轮读取 GraphDB 显式结构并只注入当次模型请求，同时自动提供 `ontology_query`。结构化回答仍通过 `ToolStrategy(RetrieveResponse)` 返回。当前子 Agent 注册表仅包含 `retrieve_agent`，是否启用由主 Agent 的远程 AgentSpec 决定。主 Agent 工厂同样挂载本体中间件。
 - 主 Agent 工厂读取 `config/nacos` 的 AgentSpec，组装模型、内置工具、MCP、子 Agent 和 Skill，交给 Deep Agents 创建运行图；检索工厂仅复用模型和工具加载，读取 AgentSpec 时跳过 Skill 同步。

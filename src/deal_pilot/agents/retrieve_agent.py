@@ -67,7 +67,7 @@ class RetrieveAgentFactory(AgentFactory):
             response_format=self.get_response_format(),
         )
 
-    def get_middlewares(self) -> Sequence[AgentMiddleware[Any, None, Any]]:
+    def get_business_middlewares(self) -> Sequence[AgentMiddleware[Any, None, Any]]:
         return [retrieve_context, OntologyContextMiddleware()]
 
     def get_response_format(self) -> ToolStrategy[RetrieveResponse]:

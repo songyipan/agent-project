@@ -26,6 +26,8 @@
 
 ## 架构与目录导航
 
+- 业务对话 Agent 的中间件分为通用和业务两层。通用列表由 `middlewares.get_common_middlewares()` 维护，当前包含结构化消息中间件；主 Agent、检索 Agent、general-purpose 和自定义子 Agent 都接入。模型输入里的 HumanMessage 包装为 `type`、`timestamp`、`content`；媒体块保留，程序材料和委派任务标记为 `event`，缺省为 `user`。时间是本次模型请求的封装时间，原始状态不变。本轮只做本地假模型验证，未验证真实模型质量或 Server 链路。
+
 | 路径 | 职责 |
 | --- | --- |
 | `src/deal_pilot/agents` | Agent 工厂、主 Agent 状态、子 Agent 组装及独立检索 Agent |
@@ -37,7 +39,7 @@
 | `src/deal_pilot/security` | LangGraph 身份认证与资源授权 |
 | `src/deal_pilot/backends` | Deep Agents 后端到 OpenSandbox 的适配 |
 | `src/deal_pilot/tools` | 模型工具注册表，含 Milvus 检索、标量补查、GraphDB 本体查询 `ontology_query` 及工作流启动/列表/状态查询 |
-| `src/deal_pilot/middlewares` | 主 Agent 轮次摘要与本体结构注入、检索参考材料注入，以及检索 Agent 挂载的本体结构中间件 |
+| `src/deal_pilot/middlewares` | 主 Agent 轮次摘要与本体结构注入、检索参考材料注入，以及把用户消息包装为 type/timestamp/content 的通用中间件 |
 | `src/deal_pilot/utils` | 模型、追踪、缓存、存储、沙箱等公共能力 |
 | `src/deal_pilot/benchmarks` | 数据集与按名称选择的实验配置；`evaluators` 子目录负责 Agent 任务、来源指标及 LLM 回答评分 |
 | `src/deal_pilot/graphs` | 手工构建的普通 LangGraph 图及其入口 |

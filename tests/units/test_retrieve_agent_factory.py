@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
@@ -26,11 +26,16 @@ nacos = importlib.import_module("deal_pilot.config.nacos.nacos_agent_spec")
 
 def test_retrieve_agent_structured_result_and_parent_delegation(monkeypatch):
     bound_tools = set()
+    model_calls = []
 
     class ToolModel(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
             bound_tools.update(convert_to_openai_tool(item)["function"]["name"] for item in tools)
             return self
+
+        def _generate(self, messages, *args, **kwargs):
+            model_calls.append(messages.copy())
+            return super()._generate(messages, *args, **kwargs)
 
     @tool
     def lookup(query: str) -> str:
@@ -110,7 +115,21 @@ def test_retrieve_agent_structured_result_and_parent_delegation(monkeypatch):
 
     asyncio.run(run())
     assert search.await_count == 2
+    assert all(call.args == ("报销要求",) for call in search.await_args_list)
     assert all(call.kwargs == {"sync_skills": False} for call in get_spec.await_args_list)
+    queries = []
+    for messages in model_calls:
+        assert messages[0].text.count("输入的用户消息使用包含 type、timestamp、content 的 JSON 格式") == 1
+        for message in messages:
+            if not isinstance(message, HumanMessage):
+                continue
+            envelope = json.loads(message.content)
+            assert set(envelope) == {"type", "timestamp", "content"}
+            if message.name in {"retrieval_results", "ontology_schema"}:
+                assert envelope["type"] == "event"
+            else:
+                queries.append(envelope["type"])
+    assert "user" in queries and "event" in queries
 
 
 @pytest.mark.parametrize("sync_skills", [False, True])

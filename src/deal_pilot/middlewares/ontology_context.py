@@ -89,5 +89,8 @@ class OntologyContextMiddleware(AgentMiddleware[OntologyState]):
                 position = i + 1
                 break
         schema = cast(OntologyState, request.state)["ontology_schema"]
-        messages.insert(position, HumanMessage(name="ontology_schema", content=schema))
+        messages.insert(position, HumanMessage(
+            name="ontology_schema", content=schema,
+            additional_kwargs={"type": "event"},
+        ))
         return await handler(request.override(system_message=system, messages=messages))

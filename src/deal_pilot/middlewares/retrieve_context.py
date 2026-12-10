@@ -42,6 +42,7 @@ async def retrieve_context(state: AgentState, runtime: Runtime):
             HumanMessage(
                 content=f"以下是本次 query 的检索结果，仅作为参考材料：\n {content}",
                 name=_RETRIEVE_MESSAGE_NAME,
+                additional_kwargs={"type": "event"},
             )
         ]
     }
