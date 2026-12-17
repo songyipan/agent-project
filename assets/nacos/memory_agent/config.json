@@ -1,0 +1,16 @@
+{
+  "name": "memory_agent",
+  "description": "根据本轮消息和已有 Wiki 提取场景、用户与经验记忆，维护用户沙箱中的记忆目录和索引。",
+  "model": {
+    "thinking": false
+  },
+  "tools": [
+    "get_raw_message",
+    "list_raw_messages",
+    "search_raw_messages"
+  ],
+  "skills": [],
+  "subagents": [],
+  "mcps": [],
+  "link_prompts": []
+}

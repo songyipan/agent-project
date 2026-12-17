@@ -13,7 +13,7 @@ __pycache__
 .env
 
 # local Milvus rerank credentials
-docker/milvus/user.yaml
+deploy/milvus/user.yaml
 
 # frontend
 node_modules

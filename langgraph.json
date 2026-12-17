@@ -5,12 +5,16 @@
     "root": "."
   },
   "graphs": {
-    "main_agent": "deal_pilot.agents.main:factory_with_trace",
-    "delete_old_trace": "deal_pilot.graphs.delete_old_trace:graph",
-    "feishu_doc_index": "deal_pilot.graphs.feishu_doc_index.graph:factory_with_trace",
-    "ontology_update": "deal_pilot.graphs.ontology_update.graph:factory_with_trace",
-    "ask_user": "deal_pilot.graphs.ask_user.graph:factory_with_trace",
-    "retrieve_agent": "deal_pilot.agents.retrieve_agent:factory_with_trace"
+    "main_agent": "deal_pilot.agents.main_agent:factory_with_trace",
+    "delete_old_trace": "deal_pilot.workflows.pipelines.delete_old_trace:graph",
+    "feishu_doc_index": "deal_pilot.workflows.pipelines.feishu_doc_index.graph:factory_with_trace",
+    "ontology_update": "deal_pilot.workflows.interactive.ontology_update.graph:factory_with_trace",
+    "ask_user": "deal_pilot.workflows.interactive.ask_user.graph:factory_with_trace",
+    "sales_proposal": "deal_pilot.workflows.interactive.sales_proposal.graph:factory_with_trace",
+    "retrieve_agent": "deal_pilot.agents.retrieve_agent:factory_with_trace",
+    "delivery_agent": "deal_pilot.agents.delivery_agent:factory_with_trace",
+    "proposal_info_agent": "deal_pilot.agents.proposal_info_agent:factory_with_trace",
+    "memory_agent": "deal_pilot.agents.memory_agent:factory_with_trace"
   },
   "env": ".env",
   "checkpointer": {
@@ -21,11 +25,11 @@
     }
   },
   "auth": {
-    "path": "deal_pilot.security.auth:auth",
+    "path": "deal_pilot.core.security.auth:auth",
     "disable_studio_auth": true
   },
   "http": {
-    "app": "deal_pilot.app.main:app",
+    "app": "deal_pilot.interfaces.http.main:app",
     "enable_custom_route_auth": false
   }
 }

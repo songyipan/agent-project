@@ -2,8 +2,11 @@
 
 ## 职责与入口
 
+- `memory_agent.py` 定义 `MemoryAgentFactory`，继承 `AgentFactory`，导出 `factory`/`factory_with_trace`；按 Nacos 的 `memory_agent` AgentSpec 读取模型、系统指令和工具，沿用 `SandboxBackend`、通用消息中间件及 `general-purpose`。每轮通过 `input_messages` 提交本批消息；本模块的 `reset_memory_messages` 在 `before_agent` 使用 `Overwrite` 替换旧 `messages`、清空 `input_messages`，并清除 Deep Agents 的旧摘要事件，防止历史摘要重建旧上下文。该中间件只在运行开始执行，不在轮内每次模型调用时清空；跨轮信息由用户沙箱 Wiki 保留。已在 `langgraph.json` 注册 `memory_agent` 服务入口，未注册业务子 Agent。待发布资源见 `resource/agent/memory_agent/`。
 - `agent_factory.py` 定义组装流程；`main.py` 提供 `main_agent` 工厂及追踪包装。
 - `retrieve_agent.py` 提供 `RetrieveAgentFactory`，名称为 `retrieve_agent`，导出 `factory` 与 `factory_with_trace`；后者已在 `langgraph.json` 注册为独立入口。
+- `delivery_agent.py` 提供 `DeliveryAgentFactory` 与 `DeliveryArtifact` / `DeliveryResponse`，名称为 `delivery_agent`，导出 `factory` 与 `factory_with_trace`，使用 `ToolStrategy(DeliveryResponse)` 返回结构化结果，已注册独立入口与可选子 Agent。
+- `proposal_info_agent.py` 提供 `ProposalInfoAgentFactory` 与 `ProposalRole` / `ProposalQuestion` / `ProposalInfoResponse` 及报价数据结构，名称为 `proposal_info_agent`，导出 `factory` 与 `factory_with_trace`，已注册独立入口与可选子 Agent。
 - `main_agent_state.py` 在 `DeepAgentState` 上增加 `turn_summary`，与轮次中间件保持一致。
 
 ## 创建流程
@@ -14,11 +17,12 @@
 
 - Agent 名称决定远程配置和 Skill 目录；不能只改本地属性而遗漏 Nacos 与调用方。
 - 内置工具来自 `tools.get_tools()`。MCP 使用 `streamable_http` 和工具名前缀，禁用列表通过 `{mcp_name}_{tool_name}` 匹配；保持两边命名一致。
-- 子 Agent 只从 `_AGENT_FACTORIES` 映射加载，当前只注册 `retrieve_agent`，模块必须导出异步 `factory`。未注册的远程名称当前会被忽略；是否启用仍由主 Agent 的远程 AgentSpec 决定。
+- 子 Agent 只从 `_AGENT_FACTORIES` 映射加载，当前注册 `retrieve_agent`、`delivery_agent` 和 `proposal_info_agent`，模块必须导出异步 `factory`。未注册的远程名称当前会被忽略；是否启用仍由主 Agent 的远程 AgentSpec 决定。
+- 基础 `AgentFactory.factory`/`create_agent` 与检索工厂 `factory` 支持可选关键字 `checkpointer`（默认 `None`），原样传给底层工厂；`sales_proposal` 对 `proposal_info_agent` 传 `True` 以在同一父线程的子图中保留消息与状态。
 - 子 Agent 使用 `CompiledSubAgent` 包装已创建的 runnable，避免把原始 AgentSpec 当成可运行图。父工厂读取子 Agent 描述时传入 `sync_skills=False`，是否同步 Skill 由各子工厂决定。
 - `get_middlewares()` 统一组合 `get_business_middlewares()` 与 `middlewares.get_common_middlewares()`。子类只覆盖业务方法。通用的 `structured_message` 位于业务中间件之后，模型调用前注入的参考材料也会被包装。主、检索工厂都走这个方法，不依赖远程 AgentSpec 开启。
 - 已编译子 Agent 在委派入口把本次最后一条 HumanMessage 标记为 `additional_kwargs.type="event"`，不改变任务正文。直接调用其独立入口的普通输入仍默认为 user。general-purpose 使用库里的 `GENERAL_PURPOSE_SUBAGENT`，附加任务标记与通用中间件，并保留主 Agent 的 Skill 路径；模型、工具和后端仍由 Deep Agents 补齐。它不继承主 Agent 的业务中间件。
-- 主 Agent 使用 `MainAgentState`，业务中间件为 `turn_summary` 与 `OntologyContextMiddleware`；新增状态字段时同步检查写入方和消费者。
+- 主 Agent 使用 `MainAgentState`，业务中间件依次为 `turn_summary`、`OntologyContextMiddleware`、`MemoryMiddleware`（`agent_name=main_agent`，默认启用裁剪，阈值 `30000`），最后由基类追加 `structured_message`。记忆中间件读取用户沙箱索引、归档状态消息，并在达到阈值后等待本次提取完成再裁剪；`memory_index` 与归档进度通过中间件 `state_schema` 合入图，不手动复制到 `MainAgentState`。未向 Memory Agent、`general-purpose` 或其他业务 Agent 挂载记忆中间件。
 - 基类通过 `get_response_format() -> ResponseFormat[Any] | None` 提供结构化输出扩展点，默认返回 `None`，在 `create_agent()` 中作为 `response_format` 传给 `create_deep_agent`；主 Agent 当前沿用默认值。
 - 检索 Agent 使用 LangChain `AgentState`，挂载 `retrieve_context` 与 `OntologyContextMiddleware`，并使用 `ToolStrategy(RetrieveResponse)`。本体中间件追加私有状态 `ontology_schema`，只在当次模型请求中注入结构，不写入持久消息；`ontology_query` 由中间件 `tools` 自动提供。读取配置时传入 `sync_skills=False`，不组装 Skill、子 Agent、沙箱后端或 Deep Agents 内置工具，也不挂载主 Agent 的 `turn_summary`。主 Agent 另行挂载同一个本体中间件。Nacos 中的 `skills`、`subagents` 不参与检索工厂组装；模型、提示词、内置工具和 MCP 配置仍生效。检索与本体消息契约见 `../middlewares/AGENTS.md`。
 - `retrieve_agent.py` 定义 Pydantic 输出模型：`RetrieveResponse` 的必填字段为 `status`（`answered`、`partial`、`unanswerable`）、`answer: str`（Markdown 正文）、`sources: list[Source]` 与 `gaps: list[str]`；每个 `Source` 必填 `title: str` 和 `url: str | None`，链接缺失时显式传 `None`。成功解析的对象由框架写入状态 `structured_response`，调用方应从该字段读取结构化结果。

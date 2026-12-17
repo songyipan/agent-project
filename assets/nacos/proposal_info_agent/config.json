@@ -1,0 +1,12 @@
+{
+  "name": "proposal_info_agent",
+  "description": "以产出完整、一致且有依据的报价 JSON 为唯一目标，维护 proposal 数据，通过 retrieve_agent 检索、按销售负责人或销售主管角色组织问题并解决矛盾，逐轮补齐配置、金额、日期和商务条款；返回当前报价 JSON、依据说明和问题，由工作流执行询问。",
+  "model": {
+    "thinking": false
+  },
+  "tools": ["get_current_time"],
+  "skills": [],
+  "subagents": ["retrieve_agent"],
+  "mcps": [],
+  "link_prompts": []
+}

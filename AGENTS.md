@@ -16,7 +16,9 @@
 - 当前项目是 Python Agent 服务：以 LangGraph Server 提供运行入口，主 Agent 使用 Deep Agents，检索 Agent 使用 LangChain create_agent 组装，以 Nacos 管理 AgentSpec、Prompt、Skill、MCP 与沙箱配置。
 - Langfuse 用于追踪、离线评测和 Webhook；OpenSandbox 提供用户执行环境；MinIO 用于产物存储与交付；模型通过 OpenAI 兼容接口及自定义模型适配层调用。
 - 当前 RAG 模块提供飞书标准树构建、到 Documents 的本地结构提取及进一步切片；`rag/store/feishu_doc` 提供 Milvus 初始化与缓存的 LangChain Milvus 对象，支持文档向量化写入和稠密/BM25 混合检索。`graphs/feishu_doc_index` 已编排目录分批、版本比较、构树、加载、切片、写入和旧版本清理，并注册为独立服务图；运行时显式调用，不在服务启动时自动入库，索引流程尚未接入 Agent。图片识图仍为占位，流程限制与验证边界见图模块指令。
-- `retrieve_agent` 已注册为独立 Agent 服务入口：`retrieve_context` 在 Agent 执行前，读取 Nacos `rag_config.retriever`，以最后一条普通用户消息和该配置调用飞书检索器，将结果作为命名消息追加给模型。同一工厂还挂载 `OntologyContextMiddleware`：每轮从 GraphDB 读取显式本体结构，只注入当次模型请求，并通过中间件自动提供 `ontology_query`，远程 AgentSpec 无需再列出该工具。主 Agent 工厂同样挂载该中间件。检索工厂直接调用 LangChain `create_agent`，保留 `ToolStrategy(RetrieveResponse)`，不组装 Skill、子 Agent 或沙箱后端，配置读取也跳过 Skill 同步。成功生成的结构化结果位于状态的 `structured_response`，包含 `status`、Markdown `answer`、`sources` 和 `gaps`。系统提示词仍由 Nacos 提供，第 34、35、36 节课件分别提供检索生成、图片展示和格式化输出提示词示例，不会自动加载。内置注册表已加入 `get_bucket_file_url`，可生成默认 1 小时的 MinIO GET 预签名链接；Agent 使用该工具仍需在远程 AgentSpec 中配置，不能据本地注册推断远程已启用。当前子 Agent 注册表仅包含 `retrieve_agent`，是否启用由主 Agent 的远程 AgentSpec 决定；检索回答的质量回归入口见 `benchmarks`，图片展示仍无专门链路测试，本轮未进行真实服务联调。本体查询的单元测试替代了 GraphDB，未做真实仓库联调。
+- `retrieve_agent` 已注册为独立 Agent 服务入口：`retrieve_context` 在 Agent 执行前，读取 Nacos `rag_config.retriever`，以最后一条普通用户消息和该配置调用飞书检索器，将结果作为命名消息追加给模型。同一工厂还挂载 `OntologyContextMiddleware`：每轮从 GraphDB 读取显式本体结构，只注入当次模型请求，并通过中间件自动提供 `ontology_query`，远程 AgentSpec 无需再列出该工具。主 Agent 工厂同样挂载该中间件。检索工厂直接调用 LangChain `create_agent`，保留 `ToolStrategy(RetrieveResponse)`，不组装 Skill、子 Agent 或沙箱后端，配置读取也跳过 Skill 同步。成功生成的结构化结果位于状态的 `structured_response`，包含 `status`、Markdown `answer`、`sources` 和 `gaps`。系统提示词仍由 Nacos 提供，第 34、35、36 节课件分别提供检索生成、图片展示和格式化输出提示词示例，不会自动加载。内置注册表已加入 `get_bucket_file_url`，可生成默认 1 小时的 MinIO GET 预签名链接；Agent 使用该工具仍需在远程 AgentSpec 中配置，不能据本地注册推断远程已启用。当前子 Agent 注册表包含 `retrieve_agent`、`delivery_agent` 和 `proposal_info_agent`，是否启用由主 Agent 的远程 AgentSpec 决定；检索回答的质量回归入口见 `benchmarks`，图片展示仍无专门链路测试，本轮未进行真实服务联调。本体查询的单元测试替代了 GraphDB，未做真实仓库联调。
+- `delivery_agent` 已注册为产物生成与部署的独立 Agent 入口及可选子 Agent，复用 Deep Agents 基础工厂、用户沙箱与通用消息中间件。模型、提示词、Skill 和工具由 Nacos 配置；可按需接入 sales-proposal Skill 与 deploy 工具，不在服务代码中固定 PDF 流程。通过 `ToolStrategy(DeliveryResponse)` 返回状态中的 `structured_response`，包含 `status`、Markdown `answer`、产物列表 `artifacts` 和 `gaps`；具体契约见 agents 指令。
+- 报价流程由 Agent 补全信息，再由后续节点询问、确认并生成产物。`agents/proposal_info_agent.py` 定义工厂及 `ProposalRole`、`ProposalQuestion`、`ProposalInfoResponse`，按 Nacos 配置委派 `retrieve_agent` 理解或检索企业资料，以生成完整报价 JSON 为固定目标，返回逐轮补全的 `proposal`、依据说明 `information` 与按角色组织的业务问题 `questions`。`proposal` 字段与 `sales-proposal` Schema 对齐，中间态允许 `null`；`questions` 为空时检查 JSON 无缺失值，业务真实性与冲突解决仍依赖 Agent 判断。已接入 `sales_proposal` 工作流：报价信息补全 Agent 在持久化子图中保留上下文，按实际接收人动态扇出表单并收齐答复，补齐后由 `delivery_agent` 生成并部署 PDF；产物缺口退回信息补全，成功后后台通知双方 `main_agent` 交付，执行异常沿用公共执行层记录与传播逻辑；最终不审批、不中断。
 - 内置工具注册表已加入 `milvus_search` 和 `milvus_query`，分别复用 Nacos 检索配置执行混合检索、通过异步 Milvus 客户端按标量条件补查切片；工具契约见 `src/deal_pilot/tools/AGENTS.md`。第 38 节课件提供自主检索与结构补查提示词，仍以现有中间件的首轮材料为起点；使用工具需配置远程 AgentSpec，不据本地注册推断已启用。工具未实现用户级知识空间授权，首次调用可能触发存储初始化；本轮未做真实服务验证。注册表另有 `ontology_query`，按 SPARQL 查询 GraphDB 并返回原始 JSON；检索 Agent 由本体中间件自动挂载，其他 Agent 仍需远程 AgentSpec 配置后才会调用。连接使用 `GRAPHDB_` 配置，更新函数尚未注册为工具。注册表另有 `run_workflow`、`get_workflow_status` 和 `list_workflows`：启动时按工作流契约校验并补齐 Agent 输入，列表只返回当前认证用户关联的流程并按创建时间倒序分页，按线程 ID 查询状态不做用户隔离；远程 AgentSpec 需另行启用。本地测试使用 SDK Mock，未做真实 Server 联调。
 - `benchmarks` 按 Langfuse 数据集名称选择评测配置，当前仅注册 `retrieve`，评测其结构化回答的来源精准率、来源召回率、回答正确性和完整性；LLM 评分 Prompt 优先读取 Nacos，空 Prompt 使用内置模板。回归报告逐项读取 `Evaluation.metadata.test.threshold` 判定，不再使用固定的总体相似度；评分口径与验证边界见 `src/deal_pilot/benchmarks/AGENTS.md` 和 `src/deal_pilot/benchmarks/evaluators/AGENTS.md`。第 37 节课件说明质量评估方法，`resource/评测数据集` 提供 CSV，不会自动导入 Langfuse。
 - 本地 Compose 提供 Milvus Standalone `v3.0.2`，使用专用 `milvus-etcd`、`milvus-minio` 与三个 `milvus_standalone_*` 命名卷，不复用 Shared MinIO 或已有旧 Milvus 卷。存储初始化使用 PyMilvus，`get_store()` 使用 `langchain-milvus` 连接该服务；其锁定版本 0.4.0 在非 Windows 平台传递引入 `milvus-lite`，当前运行仍使用 Standalone，不使用本地 Lite 数据库。
@@ -28,43 +30,26 @@
 
 ## 架构与目录导航
 
+- `agents/memory_agent.py` 通过 `MemoryAgentFactory` 继承 `AgentFactory`，按 Nacos 配置模型、提示词和工具，提供 `factory`/`factory_with_trace`。待发布配置与提示词位于 `resource/agent/memory_agent/`；不自动发布；已在 `langgraph.json` 注册 `memory_agent` 服务入口，未注册业务子 Agent。空白 Wiki 模板位于 `docker/sandbox/memory/`，构建时复制到 `/root/memory/`，不自动迁移已有用户卷。当前 `middlewares/memory/` 提供记忆中间件、记忆读取工具和使用提示词，以及独立的 `extract_memory` 异步函数（直接通过 Server 按用户排队调用 Memory Agent，由 Agent 内部中间件用 `input_messages` 替换旧消息并清除旧摘要引用），已实现模型请求中的记忆系统提示词追加，以及用户输入、AI 回复和工具结果的 `created_at` 补充，`aafter_agent` 已接入状态消息增量归档与后台记忆提取，已实现每轮读取沙箱记忆索引并在各次模型请求末尾追加 `memory` JSON 消息，已实现按 Token 阈值等待本次记忆提取后保留本轮、以占位消息替换旧历史，中间件已挂载到 `main_agent`，位于通用消息包装之前，其他 Agent 未挂载。
+- 原始消息存储位于 `rag/store/raw_message`，独立集合 `memory_messages`，提供追加、按 ID 获取、自由条件列表及混合搜索；公开查询限定用户，新增去重仅由进程内锁保护，跨进程需上游串行调度。List 使用键集游标，Search 在配置的固定候选窗口内分页（默认 1000），游标不是快照。完整消息与检索文本使用 `TEXT`，需要 Milvus Storage V3（`common.storage.useLoonFFI: true`）；查询工具已由 `tools/memory.py` 接入，记忆 Agent 通过远程 `AgentSpec.tools` 启用。部署说明见 `src/deal_pilot/rag/store/raw_message/README.md`。
 - 业务对话 Agent 的中间件分为通用和业务两层。通用列表由 `middlewares.get_common_middlewares()` 维护，当前包含结构化消息中间件；主 Agent、检索 Agent、general-purpose 和自定义子 Agent 都接入。模型输入里的 HumanMessage 包装为 `type`、`timestamp`、`content`；媒体块保留，程序材料和委派任务标记为 `event`，缺省为 `user`。时间是本次模型请求的封装时间，原始状态不变。本轮只做本地假模型验证，未验证真实模型质量或 Server 链路。
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/deal_pilot/agents` | Agent 工厂、主 Agent 状态、子 Agent 组装及独立检索 Agent |
-| `src/deal_pilot/app` | FastAPI 自定义路由、Langfuse Webhook、飞书监听生命周期接入 |
-| `src/deal_pilot/event` | 飞书业务事件回调注册、监听启停；消息和卡片交互分别委托给 message、card 子目录 |
-| `src/deal_pilot/event/message` | 接收消息解析、附件保存到用户沙箱卷、正文与文件映射内容块生成、Agent 调用及卡片流式回复 |
-| `src/deal_pilot/event/card` | 验证卡片交互及工作流审核权限、替换表单为结果文字，再恢复关联工作流 |
-| `src/deal_pilot/config` | 环境配置；`nacos` 子目录负责远程资源读取与同步 |
-| `src/deal_pilot/security` | LangGraph 身份认证与资源授权 |
-| `src/deal_pilot/backends` | Deep Agents 后端到 OpenSandbox 的适配 |
-| `src/deal_pilot/tools` | 模型工具注册表，含 Milvus 检索、标量补查、GraphDB 本体查询 `ontology_query` 及工作流启动/列表/状态查询 |
-| `src/deal_pilot/middlewares` | 主 Agent 轮次摘要与本体结构注入、检索参考材料注入，以及把用户消息包装为 type/timestamp/content 的通用中间件 |
-| `src/deal_pilot/utils` | 模型、追踪、缓存、存储、沙箱等公共能力 |
-| `src/deal_pilot/benchmarks` | 数据集与按名称选择的实验配置；`evaluators` 子目录负责 Agent 任务、来源指标及 LLM 回答评分 |
-| `src/deal_pilot/graphs` | 手工构建的普通 LangGraph 图及其入口 |
-| `src/deal_pilot/graphs/workflow` | 工作流契约、注册和 SDK 执行入口；启动时写入标题、描述及关联用户，列表按当前用户和创建时间倒序分页，按线程 ID 查询状态不做用户隔离 |
-| `src/deal_pilot/graphs/feishu_doc_index` | 飞书目录分批扇出与统计；单文档子图负责版本比较、解析切片、Milvus 写入和旧版本实体清理 |
-| `src/deal_pilot/graphs/ask_user` | 单节点非阻塞询问：独立线程中断，支持多字段表单、强制自定义的单选或同意/拒绝，用户提交后后台通知当前用户的 main_agent；无需启动前二次确认，已注册服务与工作流目录，未做真实联调 |
-| `src/deal_pilot/graphs/ontology_update` | 初始化发起人、FDE、主管资料，依次进行 FDE、主管审核，并记录等待审核及通过/拒绝结果；支持可选本人免审，再异步执行 SPARQL 更新，复用 Langfuse 追踪 |
-| `src/deal_pilot/feishu` | 官方 SDK 接入、按 OpenID 查询用户信息、知识空间/节点/Docx 读取、文档图片和消息资源下载、用户/群文本及卡片操作与长连接事件监听；Token 由 SDK 管理 |
-| `src/deal_pilot/rag/structure/feishu_doc` | 异步构树、原始关系校验、标题归组、内容及元数据提取、树形字典导出与还原；完整树构建后串行调用图片处理占位函数；提供 Data URL、私有图片上传及上下文辅助函数，尚未接入模型识图 |
-| `src/deal_pilot/rag/loader/feishu_doc` | 标准树到 LangChain Documents 的本地结构提取；父子占位引用、Markdown 正文、HTML 表格与合并校验，不按长度切片 |
-| `src/deal_pilot/rag/splitter/feishu_doc` | 结构 Documents 的本地进一步切片；图片/代码整体保留，表格首行表头加单行，页面/章节按段落、句子和长度切分，保护占位符并保留目标 overlap |
-| `src/deal_pilot/rag/store/feishu_doc` | Milvus Schema 安全原地同步、数据库/集合初始化、稠密索引重建及历史知识库标题回填；缓存返回支持文档写入和稠密/BM25 混合检索的 LangChain Milvus 对象 |
-| `src/deal_pilot/rag/retriever/feishu_doc` | 基于缓存存储对象进行异步混合检索、重排及分数过滤，返回 Document 与 score；由检索中间件和 `milvus_search` 工具调用 |
-| `课件` | Markdown 与 Notebook 教学材料及 assets 配图；示例与实际运行入口分开维护 |
-| `resource/skills` | 项目 Agent 的 Skill 源文件；`workflow` 说明工作流工具、非阻塞询问和本体更新参数，需单独发布到运行环境；同内容另有 `resource/skills.zip` |
-| `resource/feishu_doc_index` | 索引流水线教学骨架；主图节点为省略号、子图业务节点为占位，不是独立运行实现 |
-| `resource/评测数据集` | 企业知识库基础问答和多轮命中 CSV；含问题、参考答案和相关文档标注，需单独导入远程数据集 |
-| `tests/units` | 函数缓存、飞书 Mock、文档构树、Documents 结构提取、切片、Milvus Schema 预检、标题回填、本体结构注入、本体更新审核、交互卡片、卡片回调、消息附件、询问工作流、工作流执行/列表/状态/工具及 Benchmark 阈值报告单元测试 |
-| `tests/intergrations` | MinIO、Deploy 与 Milvus Schema 隔离集成测试，各自通过环境变量启用；保留现有目录拼写 |
-| `tests/benchmarks` | 依赖真实 Agent、Langfuse、Nacos 和模型的质量回归；按每项评分返回的阈值生成报告 |
-| `docker/sandbox/Dockerfile` | 沙箱镜像，包含部署所需的上传工具 |
+| `src/deal_pilot/core` | 【第 1 层】零业务/外部依赖核心：`config/`（环境 Settings）、`security/`（JWT 与认证授权）、`context.py`（请求上下文）、`contracts/`（跨层 Agent/Card 契约）及 `utils/`（纯无状态工具） |
+| `src/deal_pilot/infra` | 【第 2 层】外部系统适配器：`nacos/`、`llm/`（模型/推理/Embedding）、`feishu/`（SDK API 与长连接监听）、`storage/`（MinIO）、`sandbox/`（OpenSandbox 客户端与 Deep Agents 后端）、`graphdb/`（SPARQL）及 `observability/`（Langfuse 追踪/签名/清理） |
+| `src/deal_pilot/domains` | 【第 3 层】核心业务领域：`knowledge/feishu_doc/`（构树/加载/切片/存储/检索）、`memory/`（原始消息存储、归档提取服务、记忆中间件与查询工具）及 `workflow_engine/`（工作流契约、注册、执行锁、发卡去重与 SDK 调度） |
+| `src/deal_pilot/agents` | 【第 4 层】Agent 装配与运行：`base/`（`AgentFactory`、`MainAgentState`）、`middlewares/`、`tools/`、`runner.py`（流式运行与卡片发送）及 `main_agent` / `retrieve_agent` / `delivery_agent` / `proposal_info_agent` / `memory_agent` |
+| `src/deal_pilot/workflows` | 【第 4 层】LangGraph 图：`interactive/`（`ask_user`、`ontology_update`、`sales_proposal`）与 `pipelines/`（`feishu_doc_index`、`delete_old_trace`） |
+| `src/deal_pilot/interfaces` | 【第 5 层】外部接入层：`http/`（FastAPI 自定义路由、Langfuse Webhook、飞书监听生命周期）与 `feishu/`（飞书消息解析/附件/回复与卡片交互回调） |
+| `src/deal_pilot/evals` | 独立评测子包：数据集与按名称选择的实验配置、`evaluators/`（Agent 任务、来源指标与 LLM 回答评分） |
+| `deploy` | 部署与外部服务配置：`docker-compose*.yml`、`litellm-config.yaml`、`opensandbox_config.toml`、`milvus/`、`nacos/` 与 `sandbox/`（沙箱 Dockerfile 与空白记忆 Wiki 模板） |
+| `assets` | 非运行期业务资产：`nacos/`（待发布 AgentSpec 与提示词）、`skills/`（与 `skills.zip`）、`ontology/demo.ttl`、`fixtures/`（示例知识库、评测 CSV 与销售线索） |
+| `tests/unit` | 离线单元测试（Mock 外部依赖，无需启动外部服务） |
+| `tests/integration` | MinIO、Deploy 与 Milvus 集成测试，按环境变量启用 |
+| `tests/benchmark` | 依赖真实 Agent、Langfuse、Nacos 和模型的质量回归；按每项评分返回的阈值生成报告 |
 
-运行入口由 `langgraph.json` 定义：`main_agent` 指向追踪包装后的主 Agent 工厂，`retrieve_agent` 指向 `deal_pilot.agents.retrieve_agent:factory_with_trace`，`delete_old_trace` 指向清理图，`feishu_doc_index` 指向 `deal_pilot.graphs.feishu_doc_index.graph:factory_with_trace`，`ontology_update` 指向 `deal_pilot.graphs.ontology_update.graph:factory_with_trace`，`ask_user` 指向 `deal_pilot.graphs.ask_user.graph:factory_with_trace`；鉴权入口是 `security.auth:auth`，自定义 HTTP 应用是 `app.main:app`。调整导出名称或模块路径时同步检查该文件。
+运行入口由 `langgraph.json` 定义：`memory_agent` 指向 `deal_pilot.agents.memory_agent:factory_with_trace`，`main_agent` 指向 `deal_pilot.agents.main_agent:factory_with_trace`，`retrieve_agent` 指向 `deal_pilot.agents.retrieve_agent:factory_with_trace`，`delivery_agent` 指向 `deal_pilot.agents.delivery_agent:factory_with_trace`，`proposal_info_agent` 指向 `deal_pilot.agents.proposal_info_agent:factory_with_trace`，`delete_old_trace` 指向 `deal_pilot.workflows.pipelines.delete_old_trace:graph`，`feishu_doc_index` 指向 `deal_pilot.workflows.pipelines.feishu_doc_index.graph:factory_with_trace`，`ontology_update` 指向 `deal_pilot.workflows.interactive.ontology_update.graph:factory_with_trace`，`ask_user` 指向 `deal_pilot.workflows.interactive.ask_user.graph:factory_with_trace`，`sales_proposal` 指向 `deal_pilot.workflows.interactive.sales_proposal.graph:factory_with_trace`；鉴权入口是 `deal_pilot.core.security.auth:auth`，自定义 HTTP 应用是 `deal_pilot.interfaces.http.main:app`。调整导出名称或模块路径时同步检查该文件。
 
 - 检查点保留决策：目标是支持长期会话并减少历史快照占用；选定方案是在 `langgraph.json` 全局配置 `checkpointer.ttl`，使用 `keep_latest`、`default_ttl=60` 分钟、`sweep_interval_minutes=5` 分钟，暂不在业务代码中手动清理。原因是当前不需要时间旅行，保留线程及继续运行所需的最新状态即可。实现状态：已配置并完成本地配置检查，未重启服务或验证实际清理。`keep_latest` 的到期窗口会在运行结束或线程状态更新后刷新，到期后由后台扫描清理，不是固定每小时执行一次，也不负责裁剪最新状态中的消息。当前安装的 in-memory runtime 未实现线程 TTL 扫描，且拒绝 `keep_latest` 手动清理；Deep Agents 的消息状态使用 `DeltaChannel`，实际部署后端对增量恢复链的保留能力仍需验证，配置校验通过不能证明清理已生效。
 
@@ -75,21 +60,21 @@
 
 | 命令 | 用途与前提 |
 | --- | --- |
-| `make dev` | 启动 LangGraph 开发服务，端口 80；按配置依赖外部服务 |
-| `make debug` | 开发服务另开调试端口 5678 |
-| `docker compose up -d --wait milvus` | 仅启动 Milvus Standalone 及其专用 etcd、MinIO，并等待健康检查 |
+| `make dev` | 启动 LangGraph 开发服务，端口 80，每个 worker 最多并发运行 10 个任务；按配置依赖外部服务 |
+| `make debug` | 开发服务另开调试端口 5678，每个 worker 最多并发运行 10 个任务 |
+| `docker compose --env-file .env -f deploy/docker-compose.yml up -d --wait milvus` | 仅启动 Milvus Standalone 及其专用 etcd、MinIO，并等待健康检查 |
 | `make build TAG=<镜像标签>` | 构建 Agent 服务镜像 |
-| `make test-units` | 本地缓存、飞书 Mock、构树、Documents 提取、切片、Schema 预检、标题回填、本体结构注入、本体更新审核、交互卡片、卡片回调、工作流及 Benchmark 报告单元测试，无需启动外部服务 |
-| `MINIO_INTEGRATION=1 uv run pytest -q tests/intergrations/test_minio.py` | 仅验证真实 MinIO，使用随机测试桶 |
-| `MINIO_INTEGRATION=1 DEPLOY_INTEGRATION=1 DEPLOY_SANDBOX_IMAGE=<已准备的镜像> uv run pytest -q tests/intergrations/test_deploy.py` | 真实 MinIO 与 OpenSandbox 部署验证 |
+| `make test-units` | 本地单元测试（`tests/unit`），无需启动外部服务 |
+| `MINIO_INTEGRATION=1 uv run pytest -q tests/integration/test_minio.py` | 仅验证真实 MinIO，使用随机测试桶 |
+| `MINIO_INTEGRATION=1 DEPLOY_INTEGRATION=1 DEPLOY_SANDBOX_IMAGE=<已准备的镜像> uv run pytest -q tests/integration/test_deploy.py` | 真实 MinIO 与 OpenSandbox 部署验证 |
 | `make test-integrations` | 当前 Makefile 同时启用 MinIO 和 Deploy，并固定镜像为 `opensandbox-python-node:1.0`；Milvus 测试需另设 `MILVUS_INTEGRATION=1` |
-| `MILVUS_INTEGRATION=1 .venv/bin/pytest -q tests/intergrations/test_feishu_doc_schema.py` | 真实 Milvus 随机隔离库的 Schema 同步、历史标题局部更新及检索验证；Nacos/飞书使用 Mock |
+| `MILVUS_INTEGRATION=1 .venv/bin/pytest -q tests/integration/test_feishu_doc_schema.py` | 真实 Milvus 随机隔离库的 Schema 同步、历史标题局部更新及检索验证；Nacos/飞书使用 Mock |
 | `make test-benchmark DS=<数据集名称>` | 对已注册配置的真实数据集评测，当前为 `DS=retrieve`；会调用 Agent、Nacos 和模型并记录实验 |
 | `make test-benchmark DS=all` | 遍历 Langfuse 全部数据集；遇到未注册配置的数据集会报错，注意调用量和费用 |
 
-`make docker-recreate` 会强制重建 Compose 容器，不是普通测试的准备步骤。集成测试不会替你启动服务或构建镜像；详细测试契约见 `tests/intergrations/README.md`，若其命令说明与 Makefile 不一致，以实际 Makefile 和测试启用条件为准。
+`make docker-recreate` 会强制重建 Compose 容器，不是普通测试的准备步骤。集成测试不会替你启动服务或构建镜像；详细测试契约见 `tests/integration/README.md`，若其命令说明与 Makefile 不一致，以实际 Makefile 和测试启用条件为准。
 
-Milvus SDK 端口为 `127.0.0.1:19530`，健康检查及 WebUI 为 `127.0.0.1:9091`；专用 MinIO API / 控制台为 `127.0.0.1:19000` / `127.0.0.1:19001`。Milvus 容器设置 `TZ=Asia/Shanghai` 使用东八区；WebUI 日期显示需另行核对，不能仅凭容器时区推断。Compose 将 `docker/milvus/user.yaml` 只读挂载到 `/milvus/configs/user.yaml`；该文件为 DashScope 模型重排预留 `qwen_rerank` 凭据和 `ali.url`。仓库只提交 `docker/milvus/user.yaml.example`，本地复制后填写真实 Key 和完整 Endpoint；`user.yaml` 已加入忽略列表，真实凭据不得提交。当前是未启用 Milvus 身份认证的本地开发部署，MinIO 凭据不用于 Milvus 登录。部署修改检查 Compose 配置、服务健康和实际 SDK 读写；不要用 `down -v` 清理测试。新命名卷利用镜像目录的 UID/GID `999:999` 初始化权限，恢复外部数据卷后需另行核对所有权。
+Milvus SDK 端口为 `127.0.0.1:19530`，健康检查及 WebUI 为 `127.0.0.1:9091`；专用 MinIO API / 控制台为 `127.0.0.1:19000` / `127.0.0.1:19001`。Milvus 容器设置 `TZ=Asia/Shanghai` 使用东八区；WebUI 日期显示需另行核对，不能仅凭容器时区推断。Compose 将 `deploy/milvus/user.yaml` 只读挂载到 `/milvus/configs/user.yaml`；该文件为 DashScope 模型重排预留 `qwen_rerank` 凭据和 `ali.url`。仓库只提交 `deploy/milvus/user.yaml.example`，本地复制后填写真实 Key 和完整 Endpoint；`user.yaml` 已加入忽略列表，真实凭据不得提交。当前是未启用 Milvus 身份认证的本地开发部署，MinIO 凭据不用于 Milvus 登录。部署修改检查 Compose 配置、服务健康和实际 SDK 读写；不要用 `down -v` 清理测试。新命名卷利用镜像目录的 UID/GID `999:999` 初始化权限，恢复外部数据卷后需另行核对所有权。
 
 ## 全局修改与验证要求
 

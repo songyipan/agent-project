@@ -1,0 +1,152 @@
+{% autoescape true %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ customer.customer_name }} - 项目方案及报价书</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm;
+      @bottom-right { content: "第 " counter(page) " 页"; font-size: 9pt; color: #627681; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: #163044;
+      font-family: "WenQuanYi Zen Hei", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      font-size: 10pt;
+      line-height: 1.7;
+      overflow-wrap: anywhere;
+      print-color-adjust: exact;
+      -webkit-print-color-adjust: exact;
+    }
+    .page + .page { break-before: page; page-break-before: always; }
+    .brand { color: #627681; font-size: 9pt; border-bottom: 1px solid #dce5e9; padding-bottom: 4mm; margin-bottom: 10mm; }
+    .brand::before { content: ""; display: inline-block; width: 8mm; height: 1mm; background: #007f7a; margin-right: 3mm; vertical-align: middle; }
+    h1, h2, h3 { font-weight: 600; line-height: 1.4; break-after: avoid; page-break-after: avoid; }
+    h1 { font-size: 26pt; margin: 0 0 4mm; }
+    h2 { font-size: 22pt; margin: 0 0 6mm; }
+    h3 { font-size: 12pt; color: #007f7a; margin: 7mm 0 3mm; }
+    p { margin: 0 0 3mm; orphans: 3; widows: 3; }
+    .text { white-space: pre-wrap; }
+    .customer { font-size: 14pt; color: #627681; margin: 6mm 0; }
+    .meta { color: #627681; font-size: 9pt; margin-bottom: 6mm; }
+    .meta span { display: inline-block; margin-right: 5mm; }
+    .total { background: #163044; color: #fff; padding: 6mm; border-radius: 2mm; margin: 6mm 0; break-inside: avoid; }
+    .total-label { font-size: 10pt; color: #d4e6e6; }
+    .total-value { font-size: 27pt; line-height: 1.4; margin-top: 2mm; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 4mm 0; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th, td { padding: 3mm; vertical-align: top; border-bottom: 1px solid #dce5e9; }
+    th { background: #163044; color: #fff; text-align: left; font-size: 9pt; font-weight: 500; }
+    td { font-size: 9.5pt; }
+    tbody tr:nth-child(even) { background: #f1f6f7; }
+    .label { width: 25%; }
+    .muted { color: #627681; font-size: 9pt; }
+    .money { text-align: right; font-variant-numeric: tabular-nums; }
+    .sum { text-align: right; color: #007f7a; font-size: 20pt; margin: 6mm 0; break-inside: avoid; }
+    .kicker { color: #007f7a; font-size: 10pt; letter-spacing: 1px; margin-bottom: 3mm; }
+  </style>
+</head>
+<body>
+  <section class="page">
+    <div class="brand">{{ supplier }}</div>
+    <h1>{{ project_name }}</h1>
+    <h1>项目方案及报价书</h1>
+    <p class="customer">{{ customer.customer_name }}</p>
+    <div class="meta">
+      <span>报价编号：{{ quote_number }}</span><span>版本：{{ version }}</span><br>
+      <span>出具日期：{{ issue_date }}</span><span>有效期至：{{ valid_until }}</span>
+    </div>
+    <div class="total">
+      <div class="total-label">含税报价总额 · 人民币</div>
+      <div class="total-value">CNY {{ "{:,.2f}".format(total_amount) }}</div>
+    </div>
+    <h3>项目目标</h3>
+    <p class="text">{{ summary }}</p>
+    <h3>客户需求与边界</h3>
+    <table>
+      <colgroup><col class="label"><col></colgroup>
+      <thead><tr><th>项目</th><th>本期需求</th></tr></thead>
+      <tbody>
+        <tr><td>联系人</td><td>{{ customer.contact_name }}<br>{{ customer.contact_info }}</td></tr>
+        <tr><td>业务需求</td><td class="text">{{ customer.requirements }}</td></tr>
+        <tr><td>使用规模</td><td class="text">{{ customer.usage_scale }}</td></tr>
+        <tr><td>预算情况</td><td class="text">{{ customer.budget }}</td></tr>
+        <tr><td>交付要求</td><td class="text">{{ customer.delivery_requirements }}</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="page">
+    <div class="brand">{{ supplier }} · {{ quote_number }} · {{ version }}</div>
+    <p class="kicker">01 / SOLUTION</p>
+    <h2>推荐配置与选型依据</h2>
+    <table>
+      <colgroup><col class="label"><col></colgroup>
+      <thead><tr><th>配置项</th><th>推荐内容</th></tr></thead>
+      <tbody>
+        {% for row in configuration %}
+        <tr><td>{{ row.name }}</td><td class="text">{{ row.value }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <h3>选型依据</h3>
+    <p class="text">{{ selection_basis }}</p>
+    <h3>适用条件</h3>
+    <p class="text">{{ solution_conditions }}</p>
+  </section>
+
+  <section class="page">
+    <div class="brand">{{ supplier }} · {{ quote_number }} · {{ version }}</div>
+    <p class="kicker">02 / QUOTATION</p>
+    <h2>报价明细</h2>
+    <p class="muted">币种：人民币（CNY）；单价和金额均为含税价格。</p>
+    <table>
+      <colgroup><col style="width: 46%"><col style="width: 14%"><col style="width: 20%"><col style="width: 20%"></colgroup>
+      <thead><tr><th>项目 / 配置编号</th><th>数量</th><th class="money">含税单价（元）</th><th class="money">含税金额（元）</th></tr></thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td>{{ item.name }}<br><span class="muted">{{ item.code }}</span><div class="text">{{ item.specification }}</div></td>
+          <td>{{ item.quantity }} {{ item.unit }}</td>
+          <td class="money">{{ "{:,.2f}".format(item.unit_price) }}</td>
+          <td class="money">{{ "{:,.2f}".format(item.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="sum">含税合计　CNY {{ "{:,.2f}".format(total_amount) }}</div>
+    <h3>价格说明</h3>
+    <p class="text">{{ price_notes }}</p>
+    <h3>付款安排</h3>
+    <p class="text">{{ payment_terms }}</p>
+  </section>
+
+  <section class="page">
+    <div class="brand">{{ supplier }} · {{ quote_number }} · {{ version }}</div>
+    <p class="kicker">03 / DELIVERY</p>
+    <h2>交付计划与服务约定</h2>
+    <table>
+      <colgroup><col style="width: 25%"><col style="width: 18%"><col style="width: 57%"></colgroup>
+      <thead><tr><th>阶段</th><th>计划窗口</th><th>主要交付</th></tr></thead>
+      <tbody>
+        {% for row in delivery_plan %}
+        <tr><td>{{ row.stage }}</td><td>{{ row.period }}</td><td class="text">{{ row.description }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <h3>验收与客户配合</h3>
+    <p class="text">{{ acceptance }}</p>
+    <h3>售后服务</h3>
+    <p class="text">{{ support }}</p>
+    <h3>不包含的内容</h3>
+    <p class="text">{{ exclusions }}</p>
+    <h3>商务约定</h3>
+    <p class="text">{{ commercial_terms }}</p>
+  </section>
+</body>
+</html>
+{% endautoescape %}

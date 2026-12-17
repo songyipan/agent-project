@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Configuration": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "配置项名称",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "value": {
+          "description": "具体配置内容",
+          "minLength": 1,
+          "title": "Value",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "title": "Configuration",
+      "type": "object"
+    },
+    "Customer": {
+      "additionalProperties": false,
+      "properties": {
+        "customer_name": {
+          "description": "客户企业或组织名称",
+          "minLength": 1,
+          "title": "Customer Name",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "contact_name": {
+          "description": "客户方业务对接人",
+          "minLength": 1,
+          "title": "Contact Name",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "contact_info": {
+          "description": "至少一种联系方式",
+          "minLength": 1,
+          "title": "Contact Info",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "requirements": {
+          "description": "业务场景、要解决的问题和预期效果",
+          "minLength": 1,
+          "title": "Requirements",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "usage_scale": {
+          "description": "用户、并发或数据规模，允许明确的估计值",
+          "minLength": 1,
+          "title": "Usage Scale",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "budget": {
+          "description": "预算金额、范围，或明确填写预算未明确",
+          "minLength": 1,
+          "title": "Budget",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "delivery_requirements": {
+          "description": "交付时间、部署环境和服务要求",
+          "minLength": 1,
+          "title": "Delivery Requirements",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "customer_name",
+        "contact_name",
+        "contact_info",
+        "requirements",
+        "usage_scale",
+        "budget",
+        "delivery_requirements"
+      ],
+      "title": "Customer",
+      "type": "object"
+    },
+    "DeliveryStage": {
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "description": "交付阶段",
+          "minLength": 1,
+          "title": "Stage",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "period": {
+          "description": "计划时间窗口",
+          "minLength": 1,
+          "title": "Period",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "description": "阶段交付内容",
+          "minLength": 1,
+          "title": "Description",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "stage",
+        "period",
+        "description"
+      ],
+      "title": "DeliveryStage",
+      "type": "object"
+    },
+    "QuoteItem": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "产品或服务名称",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "code": {
+          "description": "产品配置或服务编号",
+          "minLength": 1,
+          "title": "Code",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "specification": {
+          "description": "规格或服务范围",
+          "minLength": 1,
+          "title": "Specification",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "quantity": {
+          "description": "采购数量",
+          "title": "Quantity",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "description": "数量单位，如台、项",
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "unit_price": {
+          "description": "已确认的最终含税单价，人民币元",
+          "title": "Unit Price",
+          "type": "number",
+          "minimum": 0,
+          "multipleOf": 0.01
+        },
+        "amount": {
+          "description": "已计算的含税行金额，人民币元",
+          "title": "Amount",
+          "type": "number",
+          "minimum": 0,
+          "multipleOf": 0.01
+        }
+      },
+      "required": [
+        "name",
+        "code",
+        "specification",
+        "quantity",
+        "unit",
+        "unit_price",
+        "amount"
+      ],
+      "title": "QuoteItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "报价 PDF 的输入数据契约。所有字段必填；行金额、总额及日期先后关系由上游业务代码校验。",
+  "properties": {
+    "supplier": {
+      "description": "供应商名称",
+      "minLength": 1,
+      "title": "Supplier",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "project_name": {
+      "description": "项目名称",
+      "minLength": 1,
+      "title": "Project Name",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "quote_number": {
+      "description": "报价编号",
+      "minLength": 1,
+      "title": "Quote Number",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "version": {
+      "description": "报价版本",
+      "minLength": 1,
+      "title": "Version",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "issue_date": {
+      "description": "出具日期，JSON 使用 YYYY-MM-DD",
+      "format": "date",
+      "title": "Issue Date",
+      "type": "string"
+    },
+    "valid_until": {
+      "description": "报价有效期截止日期，JSON 使用 YYYY-MM-DD",
+      "format": "date",
+      "title": "Valid Until",
+      "type": "string"
+    },
+    "customer": {
+      "$ref": "#/$defs/Customer"
+    },
+    "summary": {
+      "description": "项目目标概述",
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "configuration": {
+      "description": "推荐配置",
+      "items": {
+        "$ref": "#/$defs/Configuration"
+      },
+      "minItems": 1,
+      "title": "Configuration",
+      "type": "array"
+    },
+    "selection_basis": {
+      "description": "选型依据及资料来源",
+      "minLength": 1,
+      "title": "Selection Basis",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "solution_conditions": {
+      "description": "方案适用条件和验证边界",
+      "minLength": 1,
+      "title": "Solution Conditions",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "items": {
+      "description": "报价明细",
+      "items": {
+        "$ref": "#/$defs/QuoteItem"
+      },
+      "minItems": 1,
+      "title": "Items",
+      "type": "array"
+    },
+    "total_amount": {
+      "description": "已计算的含税报价总额，人民币元",
+      "title": "Total Amount",
+      "type": "number",
+      "minimum": 0,
+      "multipleOf": 0.01
+    },
+    "price_notes": {
+      "description": "价格、折扣和含税口径说明",
+      "minLength": 1,
+      "title": "Price Notes",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "payment_terms": {
+      "description": "付款安排",
+      "minLength": 1,
+      "title": "Payment Terms",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "delivery_plan": {
+      "description": "交付计划",
+      "items": {
+        "$ref": "#/$defs/DeliveryStage"
+      },
+      "minItems": 1,
+      "title": "Delivery Plan",
+      "type": "array"
+    },
+    "acceptance": {
+      "description": "验收内容和客户配合事项",
+      "minLength": 1,
+      "title": "Acceptance",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "support": {
+      "description": "售后服务范围与期限",
+      "minLength": 1,
+      "title": "Support",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "exclusions": {
+      "description": "本次报价不包含的内容",
+      "minLength": 1,
+      "title": "Exclusions",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "commercial_terms": {
+      "description": "其他商务约定",
+      "minLength": 1,
+      "title": "Commercial Terms",
+      "type": "string",
+      "pattern": "\\S"
+    }
+  },
+  "required": [
+    "supplier",
+    "project_name",
+    "quote_number",
+    "version",
+    "issue_date",
+    "valid_until",
+    "customer",
+    "summary",
+    "configuration",
+    "selection_basis",
+    "solution_conditions",
+    "items",
+    "total_amount",
+    "price_notes",
+    "payment_terms",
+    "delivery_plan",
+    "acceptance",
+    "support",
+    "exclusions",
+    "commercial_terms"
+  ],
+  "title": "销售报价方案",
+  "type": "object"
+}

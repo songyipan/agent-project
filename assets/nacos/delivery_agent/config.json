@@ -1,0 +1,12 @@
+{
+  "name": "delivery_agent",
+  "description": "根据已提供的业务材料和可用 Skill 生成、修改、检查最终产物，并按任务要求部署交付；支持销售报价等不同产物类型，复用用户沙箱中的工程及历史版本。需要制作文件、调整已有产物或交付访问链接时委派给本 Agent。",
+  "model": {
+    "thinking": false
+  },
+  "tools": ["get_current_time", "deploy"],
+  "skills": ["sales-proposal"],
+  "subagents": [],
+  "mcps": [],
+  "link_prompts": ["sandbox", "special-dir"]
+}
