@@ -1,0 +1,15 @@
+# 销售报价方案工作流
+
+- `graph.py:factory_with_trace` 以 sales_proposal 注册 Server 及工作流目录。四个业务节点各用一个模块：collect_information、ask_information、generate_proposal、notify_result；route_questions 是条件路由，不是业务节点。最终无审批中断；代码注释、日志和文档使用 Agent 职责或实际名称，不使用聊天简称。
+- SalesProposalInput 的七项客户线索与 supervisor_open_id、sales_owner_open_id 均为必填非空字符串。spec.py 校验允许字段及人员格式；Agent 只填七项线索，负责人从认证上下文取得，主管从 Nacos workflow_config.sales_proposal.supervisor_open_id 读取，未配置或仅含空白时回退为当前认证负责人；非空值包含空白字符时仍报 RuntimeError。配置 ValidationError 转 RuntimeError。双方启动即关联，同一 OpenID 去重。
+- SalesProposalState 的 info_response 保存本轮 ProposalInfoResponse；answers 是按 OpenID 汇总的字典，通过 operator.or_ 合并并行分支，收齐后使用 Overwrite({}) 重置；generation_feedback 保存产物节点返回的内部反馈。SalesProposalOutput 仅输出报价结果、成功产物、状态和通知接收人，不输出 generation_feedback 或完整 Agent 历史；没有 blocked 终态或顶层 gaps 输出。
+- collect_information.py 组装 event 类型的 HumanMessage。首轮传线索，后续传收齐的表单答复，或优先传产物生成的反馈。proposal_info_agent 使用 factory(checkpointer=True) 作为按线程持久化子图，消息、工具结果及私有中间件状态由父线程的检查点保存，每轮只新增消息；不通过 SDK 另排 Agent 运行。两轮中断恢复、私有状态保留及不同线程隔离已本地验证；真实 Server 与 TTL 清理后的恢复尚未验证。
+- route_questions.py 按本轮 questions 和 get_role_open_ids 的角色→OpenID 列表动态分组，每个实际接收人一个 Send("ask_information", task)。没有问题则进入生成；同一人承担多个角色时合并表单。图结构不固定人员数，不为负责人/主管分别建立节点。当前业务输入和 ProposalRole 仍只有负责人/主管，映射各一人；未来新增角色需同步角色模型、人员配置、关联契约及此映射，但无需新增图分支。三人、五人的扇出能力通过替代映射测试，不代表远程已配置这些人员。
+- ask_information.py 每次只处理一个 InformationTask：中断载荷包含接收人、标题、问题/原因和字段；恢复后复用 FormInteraction 校验，只向 answers 写入当前人的回答，包含 OpenID、原问题、角色和完整字段/选项。各人可以任意顺序提交，LangGraph 收齐本轮所有 Send 分支后才返回 collect_information。并行分支不调用共享状态日志，避免读改写追加竞争；下一次 collect_information 串行记录全部答复。权限和当前中断校验沿用 event/card。
+- generate_proposal.py 仅接受 questions 为空且完整的报价，调用 delivery_agent 生成、检查并部署 PDF，具体制作步骤由 sales-proposal Skill 决定。要求使用本工作流独立项目/部署目录。仅 completed、gaps 为空且至少一项为绝对 PDF 路径及 HTTP(S) 链接时进入 notify_result；这不等于验证真实文件或链接。其他产物结果（包括 partial/blocked、缺少 PDF 链接或未完成检查）写入内部 generation_feedback，并通过 Command 回到 collect_information 补齐，不能直接通知用户缺口或把流程结束为 blocked。
+- agent_context.py 让图内两个 Agent 使用销售负责人的工具/沙箱身份，仅允许可信 shared_workflow 服务身份或负责人本人进入；不允许普通用户通过图输入访问他人沙箱。业务人员不改变工作流线程的共享 owner。
+- notify_result.py 只接受成功产物，后台分别通知双方 main_agent 展示已有 PDF 链接，不询问、不审批、不重新生成；同一 OpenID 去重。不能在图内等待同一 Server 的 Agent 队列。主 Agent 通知抛错时记录日志；一人失败不影响另一人。通知无持久队列、自动重试或重启补发；completed 表示产物完成且通知任务已安排，不等于用户已收到文件。
+- 真正的模型、配置、网络和运行异常继续抛出，不当作可补全的业务缺口；通过公共工作流执行层时沿用异常记录与传播逻辑，不另行通知用户。
+- 多人恢复的通用机制见 ../workflow/AGENTS.md：本进程按线程串行验证、卡片更新、恢复和发卡；已交接的 interrupt_id/card_id 保存到共享 Store，部分恢复不会给仍在等待的人重复发卡。无跨进程分布式锁，发卡与记录不是原子事务。
+- Skill reference 位于 resource/skills/workflow/references/sales-proposal.md。图内直接调用两个 Agent，不要求 main_agent.subagents 启用它们；仍需远程 AgentSpec、检索依赖、sales-proposal Skill、deploy、沙箱、MinIO 和飞书。本地注册不代表远程发布。
+- 验证：`.venv/bin/pytest -q tests/units/test_sales_proposal.py tests/units/test_workflow.py tests/units/test_workflow_interrupt_cards.py tests/units/test_feishu_card_callback.py`；`.venv/bin/pyright --pythonpath .venv/bin/python src/agent_project/graphs/sales_proposal src/agent_project/graphs/workflow src/agent_project/event/card`。使用真实本地图/Deep Agents、内存检查点、假模型和 Mock HTTP，覆盖动态多人扇出、乱序/并发答复、去重、跨轮恢复、缺口退回及异常传播。未验证真实 PDF、部署、Nacos、Server 或飞书。

@@ -14,12 +14,12 @@ from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessa
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-from deal_pilot.infra.nacos.nacos_schemas import AgentSpec
-from deal_pilot.domains.memory.store import RawMessage
-from deal_pilot.domains.memory import tools
+from agent_project.infra.nacos.nacos_schemas import AgentSpec
+from agent_project.domains.memory.store import RawMessage
+from agent_project.domains.memory import tools
 
-agent_module = importlib.import_module("deal_pilot.agents.memory_agent")
-factories = importlib.import_module("deal_pilot.agents.base.agent_factory")
+agent_module = importlib.import_module("agent_project.agents.memory_agent")
+factories = importlib.import_module("agent_project.agents.base.agent_factory")
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = {"configurable": {"langgraph_auth_user_id": "alice"}, "recursion_limit": 60}
 
@@ -243,7 +243,7 @@ def test_service_factory_trace_covers_both_calls(monkeypatch, setup_agent):
     from langchain_core.callbacks import BaseCallbackHandler
     from types import SimpleNamespace
 
-    wrapper = importlib.import_module("deal_pilot.infra.observability.trace_wrapper")
+    wrapper = importlib.import_module("agent_project.infra.observability.trace_wrapper")
     handlers = []
 
     class RecordingHandler(BaseCallbackHandler):
@@ -280,8 +280,8 @@ def test_notebook_sdk_sends_only_each_round_messages(monkeypatch):
     from langgraph_sdk.client import LangGraphClient
     from pydantic import SecretStr
 
-    from deal_pilot.core.config.agent_settings import AgentSettings
-    from deal_pilot.core.security import agent_token
+    from agent_project.core.config.agent_settings import AgentSettings
+    from agent_project.core.security import agent_token
 
     settings = AgentSettings(
         _env_file=None, server_url="http://agent.test",
@@ -304,7 +304,7 @@ def test_notebook_sdk_sends_only_each_round_messages(monkeypatch):
         ))
 
     graphs = json.loads((ROOT / "langgraph.json").read_text())["graphs"]
-    assert graphs["memory_agent"] == "deal_pilot.agents.memory_agent:factory_with_trace"
+    assert graphs["memory_agent"] == "agent_project.agents.memory_agent:factory_with_trace"
     notebook_path = ROOT / "课件/24. 分层记忆提取.ipynb"
     if not notebook_path.exists():
         pytest.skip("当前仓库不包含课件目录，跳过 Notebook SDK 示例校验")
@@ -331,5 +331,5 @@ def test_notebook_sdk_sends_only_each_round_messages(monkeypatch):
         assert payload["input"]["input_messages"] == [message.model_dump(mode="json") for message in messages]
         assert payload["config"] == {"recursion_limit": 100}
     graphs = json.loads((ROOT / "langgraph.json").read_text())["graphs"]
-    assert graphs["memory_agent"] == "deal_pilot.agents.memory_agent:factory_with_trace"
+    assert graphs["memory_agent"] == "agent_project.agents.memory_agent:factory_with_trace"
 

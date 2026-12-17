@@ -19,7 +19,7 @@ _print_report = _report_module["_print_report"]
 @pytest.fixture
 def items(monkeypatch: pytest.MonkeyPatch) -> list[SimpleNamespace]:
     items = [SimpleNamespace(id="case-1", input="测试问题")]
-    dataset = ModuleType("deal_pilot.evals.dataset")
+    dataset = ModuleType("agent_project.evals.dataset")
     setattr(dataset, "get_items", lambda name: items)
     monkeypatch.setitem(sys.modules, dataset.__name__, dataset)
     return items

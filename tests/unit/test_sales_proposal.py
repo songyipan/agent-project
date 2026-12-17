@@ -18,20 +18,20 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import ValidationError
 
-from deal_pilot.agents.delivery_agent import DeliveryAgentFactory
-from deal_pilot.agents.proposal_info_agent import ProposalInfoAgentFactory
-from deal_pilot.infra.nacos.nacos_schemas import AgentSpec, WorkflowConfig
-from deal_pilot.core.contracts.card import _create_interaction_form
-from deal_pilot.infra.feishu.event import FeishuEvent
-from deal_pilot.workflows.interactive.sales_proposal import (
+from agent_project.agents.delivery_agent import DeliveryAgentFactory
+from agent_project.agents.proposal_info_agent import ProposalInfoAgentFactory
+from agent_project.infra.nacos.nacos_schemas import AgentSpec, WorkflowConfig
+from agent_project.core.contracts.card import _create_interaction_form
+from agent_project.infra.feishu.event import FeishuEvent
+from agent_project.workflows.interactive.sales_proposal import (
     ask_information, collect_information, generate_proposal, notify_result, spec,
 )
-from deal_pilot.workflows.interactive.sales_proposal.graph import factory
-from deal_pilot.core.context import get_user_id
+from agent_project.workflows.interactive.sales_proposal.graph import factory
+from agent_project.core.context import get_user_id
 from test_proposal_info_agent_factory import ToolModel, message, response
 
-factories = importlib.import_module("deal_pilot.agents.base.agent_factory")
-validation = importlib.import_module("deal_pilot.interfaces.feishu.card.validation")
+factories = importlib.import_module("agent_project.agents.base.agent_factory")
+validation = importlib.import_module("agent_project.interfaces.feishu.card.validation")
 INPUT = {
     **response(False).proposal.customer.model_dump(mode="json"),
     "supervisor_open_id": "ou_supervisor", "sales_owner_open_id": "ou_owner",
@@ -449,8 +449,8 @@ def test_separate_workflow_threads_do_not_share_information_state(monkeypatch):
 
 
 def test_registered_tool_converts_sales_input_before_starting(monkeypatch):
-    from deal_pilot.agents.tools.workflow import run_workflow
-    from deal_pilot.domains.workflow_engine import service
+    from agent_project.agents.tools.workflow import run_workflow
+    from agent_project.domains.workflow_engine import service
 
     business = {key: INPUT[key] for key in spec.CUSTOMER_FIELDS}
     monkeypatch.setattr(spec, "get_config", AsyncMock(return_value=WorkflowConfig.model_validate({
@@ -468,7 +468,7 @@ def test_registered_tool_converts_sales_input_before_starting(monkeypatch):
 
 @pytest.mark.parametrize("person_count", [3, 5])
 def test_dynamic_fanout_waits_for_every_recipient(monkeypatch, person_count):
-    from deal_pilot.workflows.interactive.sales_proposal import route_questions
+    from agent_project.workflows.interactive.sales_proposal import route_questions
 
     inputs, _, _ = fake_agents(monkeypatch)
     supervisors = [f"ou_supervisor_{index}" for index in range(person_count - 1)]
@@ -520,8 +520,8 @@ def test_same_person_gets_one_form_for_both_roles(monkeypatch):
 
 
 def test_simultaneous_callbacks_are_serialized_without_losing_an_answer(monkeypatch):
-    from deal_pilot.domains.workflow_engine import service
-    handler = importlib.import_module("deal_pilot.interfaces.feishu.card.card_handler")
+    from agent_project.domains.workflow_engine import service
+    handler = importlib.import_module("agent_project.interfaces.feishu.card.card_handler")
     inputs, _, _ = fake_agents(monkeypatch)
     update = AsyncMock()
     monkeypatch.setattr(handler, "update_card", update)

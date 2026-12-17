@@ -12,16 +12,16 @@ import pytest
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr, ValidationError
 
-from deal_pilot.core.contracts.card import CONTENT_ID, STATUS_ID, FormField, FormInteraction, SelectOption, SingleSelectInteraction
-from deal_pilot.infra.feishu.api import Card, CardAPI
-from deal_pilot.infra.feishu.event import FeishuEvent
-from deal_pilot.workflows.interactive.ontology_update.spec import build_card, build_command, convert_agent_input, get_related_open_ids, spec, validate_agent_input, validate_input
-from deal_pilot.domains.workflow_engine.registry import WORKFLOWS, WorkflowName
-from deal_pilot.domains.workflow_engine.service import resume_workflow, run_workflow
-from deal_pilot.domains.workflow_engine.spec import WorkflowCardConfig, WorkflowSpec
-from deal_pilot.core.security.agent_token import verify_agent_token
+from agent_project.core.contracts.card import CONTENT_ID, STATUS_ID, FormField, FormInteraction, SelectOption, SingleSelectInteraction
+from agent_project.infra.feishu.api import Card, CardAPI
+from agent_project.infra.feishu.event import FeishuEvent
+from agent_project.workflows.interactive.ontology_update.spec import build_card, build_command, convert_agent_input, get_related_open_ids, spec, validate_agent_input, validate_input
+from agent_project.domains.workflow_engine.registry import WORKFLOWS, WorkflowName
+from agent_project.domains.workflow_engine.service import resume_workflow, run_workflow
+from agent_project.domains.workflow_engine.spec import WorkflowCardConfig, WorkflowSpec
+from agent_project.core.security.agent_token import verify_agent_token
 
-workflow_module = importlib.import_module("deal_pilot.domains.workflow_engine.service")
+workflow_module = importlib.import_module("agent_project.domains.workflow_engine.service")
 
 
 INPUT = {
@@ -293,7 +293,7 @@ def test_invalid_form_does_not_fall_back_to_approval(interaction):
 
 @pytest.mark.parametrize("reuse", [False, True])
 def test_form_workflow_sends_and_resumes_with_submitted_fields(client_setup, card_api, monkeypatch, reuse):
-    handler = importlib.import_module("deal_pilot.interfaces.feishu.card.card_handler")
+    handler = importlib.import_module("agent_project.interfaces.feishu.card.card_handler")
     factory, _ = client_setup
     factory.server.result = {"__interrupt__": [INTERRUPT]}
     config = WorkflowCardConfig(
@@ -588,7 +588,7 @@ def test_resume_sends_new_supervisor_card(client_setup, card_api):
 
 @pytest.mark.parametrize("decision", ["approve", "reject"])
 def test_feishu_callback_resumes_server_and_processes_next_output(client_setup, card_api, decision):
-    from deal_pilot.interfaces.feishu.card import card_handler
+    from agent_project.interfaces.feishu.card import card_handler
 
     factory, _ = client_setup
     factory.server.result = {"status": "rejected"} if decision == "reject" else {

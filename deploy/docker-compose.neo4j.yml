@@ -1,4 +1,4 @@
-name: deal-pilot-neo4j
+name: agent-project-neo4j
 
 services:
   neo4j:

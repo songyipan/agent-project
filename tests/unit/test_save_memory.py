@@ -10,11 +10,11 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr
 
-from deal_pilot.core.config.agent_settings import AgentSettings
-from deal_pilot.domains.memory.service import extract_memory
-from deal_pilot.core.security import agent_token
+from agent_project.core.config.agent_settings import AgentSettings
+from agent_project.domains.memory.service import extract_memory
+from agent_project.core.security import agent_token
 
-client_module = importlib.import_module("deal_pilot.domains.memory.service")
+client_module = importlib.import_module("agent_project.domains.memory.service")
 
 
 @pytest.fixture

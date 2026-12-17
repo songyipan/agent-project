@@ -7,8 +7,8 @@ import httpx
 import pytest
 from langgraph_sdk.client import LangGraphClient
 
-from deal_pilot.domains.workflow_engine import service
-from deal_pilot.domains.workflow_engine.interrupt_cards import get_sent_card, record_sent_card
+from agent_project.domains.workflow_engine import service
+from agent_project.domains.workflow_engine.interrupt_cards import get_sent_card, record_sent_card
 
 
 @pytest.fixture

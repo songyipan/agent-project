@@ -202,7 +202,7 @@ async def test_sandbox_unreachable_minio_endpoint_reports_failure(deploy_env):
 
 
 def test_agent_schema_keeps_user_identity_out_of_model_arguments():
-    from deal_pilot.agents.tools.deploy import deploy
+    from agent_project.agents.tools.deploy import deploy
 
     tool_schema = deploy.tool_call_schema
     schema = tool_schema if isinstance(tool_schema, dict) else cast(Any, tool_schema).model_json_schema()

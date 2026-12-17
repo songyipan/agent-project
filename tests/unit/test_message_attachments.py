@@ -10,14 +10,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from deal_pilot.interfaces.feishu.message.attachments import Attachment, save_attachments
-from deal_pilot.interfaces.feishu.message.content import build_content_blocks, parse_message
-from deal_pilot.infra.feishu.api.models import DownloadedMessageResource
-from deal_pilot.infra.feishu.event.models import FeishuEvent
+from agent_project.interfaces.feishu.message.attachments import Attachment, save_attachments
+from agent_project.interfaces.feishu.message.content import build_content_blocks, parse_message
+from agent_project.infra.feishu.api.models import DownloadedMessageResource
+from agent_project.infra.feishu.event.models import FeishuEvent
 
-attachments_module = importlib.import_module("deal_pilot.interfaces.feishu.message.attachments")
-backend_module = importlib.import_module("deal_pilot.infra.sandbox.backend")
-handler_module = importlib.import_module("deal_pilot.interfaces.feishu.message.message_handler")
+attachments_module = importlib.import_module("agent_project.interfaces.feishu.message.attachments")
+backend_module = importlib.import_module("agent_project.infra.sandbox.backend")
+handler_module = importlib.import_module("agent_project.interfaces.feishu.message.message_handler")
 
 
 @pytest.fixture

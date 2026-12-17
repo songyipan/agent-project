@@ -1,6 +1,6 @@
 <div align="center">
 
-# Deal Pilot · 企业级 AI Agent 开箱即用项目模板
+# Agent-Project · 企业级 AI Agent 开箱即用项目模板
 
 **一套面向生产环境的企业级 Multi-Agent 工程架构与开箱即用项目模板**
 
@@ -20,7 +20,7 @@
 
 ## 项目简介
 
-**Deal Pilot** 是一套经过完整工程化打磨的**企业级 AI Agent 项目模板与参考架构**。它并非简单的 Demo 脚本，而是从一开始就按生产可用标准构建：内置 **5 层单向依赖模块化架构**、**多 Agent 编排与动态配置治理**、**分层长期记忆系统**、**结构化混合检索 RAG + 领域本体知识图谱**、**非阻塞式人在回路（HITL）交互工作流**、**用户级容器沙箱与产物交付**，以及**全链路可观测与自动化评测体系**。
+**Agent-Project** 是一套经过完整工程化打磨的**企业级 AI Agent 项目模板与参考架构**。它并非简单的 Demo 脚本，而是从一开始就按生产可用标准构建：内置 **5 层单向依赖模块化架构**、**多 Agent 编排与动态配置治理**、**分层长期记忆系统**、**结构化混合检索 RAG + 领域本体知识图谱**、**非阻塞式人在回路（HITL）交互工作流**、**用户级容器沙箱与产物交付**，以及**全链路可观测与自动化评测体系**。
 
 无论你要构建企业销售助手、研发协同 Agent、知识库问答平台还是复杂业务审批流，都可以直接基于本模板 **开箱即用、按需裁剪、快速落地**。
 
@@ -104,7 +104,7 @@ flowchart TD
 │   ├── skills/                          # Agent Skills 源码与打包产物
 │   ├── ontology/demo.ttl                # 示例领域本体定义
 │   └── fixtures/                        # 示例知识库文档、评测集 CSV 与业务线索样例
-├── src/deal_pilot/
+├── src/agent_project/
 │   ├── core/                            # 【第1层】config/ · security/ · context.py · contracts/ · utils/
 │   ├── infra/                           # 【第2层】nacos/ · llm/ · feishu/ · storage/ · sandbox/ · graphdb/ · observability/
 │   ├── domains/                         # 【第3层】knowledge/feishu_doc/ · memory/ · workflow_engine/
@@ -194,13 +194,13 @@ make debug
 本模板将公共底座与业务实现清晰隔离，扩展新业务只需按层新增模块：
 
 1. **新增一个业务 Agent**
-   - 在 `src/deal_pilot/agents/` 继承 `AgentFactory`，按需覆写 `get_business_middlewares()`、`get_response_format()` 或 `get_state_schema()`；
+   - 在 `src/agent_project/agents/` 继承 `AgentFactory`，按需覆写 `get_business_middlewares()`、`get_response_format()` 或 `get_state_schema()`；
    - 在 `langgraph.json` 中注册图入口（如需作为子 Agent 委派，同步加入 `agents/base/agent_factory.py` 的 `_AGENT_FACTORIES`）；
    - 在 Nacos 发布对应的 `AgentSpec` 与系统提示词（参考 `assets/nacos/` 模板）。
 2. **新增一个模型工具**
-   - 在 `src/deal_pilot/agents/tools/` 实现异步 `@tool` 函数，并在 `agents/tools/__init__.py` 中注册，随后即可在 Nacos 中按需为任意 Agent 勾选启用。
+   - 在 `src/agent_project/agents/tools/` 实现异步 `@tool` 函数，并在 `agents/tools/__init__.py` 中注册，随后即可在 Nacos 中按需为任意 Agent 勾选启用。
 3. **新增一个交互式工作流**
-   - 在 `src/deal_pilot/workflows/interactive/<name>/` 编写 `state.py`、`nodes.py`、`graph.py`、`spec.py`；
+   - 在 `src/agent_project/workflows/interactive/<name>/` 编写 `state.py`、`nodes.py`、`graph.py`、`spec.py`；
    - 在 `domains/workflow_engine/registry.py` 注册 `WorkflowSpec`，并在 `langgraph.json` 暴露图入口，即可自动复用工作流锁、发卡去重、表单校验与状态查询。
 4. **构建沙箱镜像与服务镜像**
    ```bash
@@ -233,5 +233,5 @@ make test-benchmark DS=retrieve
 ## 安全与工程约定
 
 - **凭据隔离**：`.env` 与 `deploy/milvus/user.yaml` 均已加入 `.gitignore`，严禁将真实密钥、Token 或生产数据提交到仓库。
-- **身份可信边界**：所有用户身份统一来自 JWT 认证上下文（`deal_pilot.core.context.get_user_id`），沙箱卷、对象存储前缀与记忆查询强制按认证用户隔离，绝不信任模型参数传入的用户标识。
+- **身份可信边界**：所有用户身份统一来自 JWT 认证上下文（`agent_project.core.context.get_user_id`），沙箱卷、对象存储前缀与记忆查询强制按认证用户隔离，绝不信任模型参数传入的用户标识。
 - **架构文档导航**：各层级与核心子模块均维护了对应的 `AGENTS.md`，便于团队成员与 AI 编程助手快速理解约束边界。

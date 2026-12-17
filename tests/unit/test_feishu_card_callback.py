@@ -9,16 +9,16 @@ from unittest.mock import AsyncMock, Mock
 import lark_oapi as lark
 import pytest
 
-from deal_pilot.interfaces.feishu.card import card_handler
-from deal_pilot.core.contracts.card import FormField, FormInteraction, SelectOption, _create_interaction_form
-from deal_pilot.domains.workflow_engine.registry import WORKFLOWS
-from deal_pilot.domains.workflow_engine.spec import WorkflowCardConfig
-from deal_pilot.infra.feishu.api import CardAPI, MessageAPI
-from deal_pilot.infra.feishu.event.models import decode_event
-from deal_pilot.infra.feishu.event.worker import run_listener
+from agent_project.interfaces.feishu.card import card_handler
+from agent_project.core.contracts.card import FormField, FormInteraction, SelectOption, _create_interaction_form
+from agent_project.domains.workflow_engine.registry import WORKFLOWS
+from agent_project.domains.workflow_engine.spec import WorkflowCardConfig
+from agent_project.infra.feishu.api import CardAPI, MessageAPI
+from agent_project.infra.feishu.event.models import decode_event
+from agent_project.infra.feishu.event.worker import run_listener
 
-handler_module = importlib.import_module("deal_pilot.interfaces.feishu.card.card_handler")
-validation_module = importlib.import_module("deal_pilot.interfaces.feishu.card.validation")
+handler_module = importlib.import_module("agent_project.interfaces.feishu.card.card_handler")
+validation_module = importlib.import_module("agent_project.interfaces.feishu.card.validation")
 
 
 @pytest.fixture
@@ -216,8 +216,8 @@ def test_thread_query_failure_does_not_update_or_resume(workflow_callback, raw_c
 
 
 def test_card_callback_is_registered():
-    from deal_pilot.interfaces.feishu.listener import HANDLERS
-    from deal_pilot.interfaces.feishu.message.message_handler import message_handler
+    from agent_project.interfaces.feishu.listener import HANDLERS
+    from agent_project.interfaces.feishu.message.message_handler import message_handler
 
     assert HANDLERS["card.action.trigger"] is card_handler
     assert HANDLERS["im.message.receive_v1"] is message_handler

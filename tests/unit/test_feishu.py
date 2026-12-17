@@ -12,9 +12,9 @@ from lark_oapi.core.cache import LocalCache
 from lark_oapi.core.token import TokenManager
 from pydantic import ValidationError
 
-from deal_pilot.infra.feishu.api import DocxAPI, ImageAPI, MessageAPI, UserAPI, WikiAPI
-from deal_pilot.infra.feishu.api import _client
-from deal_pilot.infra.feishu.api.errors import (
+from agent_project.infra.feishu.api import DocxAPI, ImageAPI, MessageAPI, UserAPI, WikiAPI
+from agent_project.infra.feishu.api import _client
+from agent_project.infra.feishu.api.errors import (
     FeishuAPIError,
     FeishuAuthenticationError,
     FeishuConfigurationError,
@@ -22,7 +22,7 @@ from deal_pilot.infra.feishu.api.errors import (
     FeishuResponseError,
     UnsupportedWikiNodeTypeError,
 )
-from deal_pilot.infra.feishu.api.models import WikiNode
+from agent_project.infra.feishu.api.models import WikiNode
 
 
 def ok(data):

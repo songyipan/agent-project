@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 from langchain_core.documents import Document
 
-from deal_pilot.domains.knowledge.feishu_doc.loader.feishu_doc_loader import load_feishu_doc_structre
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_node import BlockNode
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_type import BlockType
-from deal_pilot.domains.knowledge.feishu_doc.structure.code_language import CodeLanguage
+from agent_project.domains.knowledge.feishu_doc.loader.feishu_doc_loader import load_feishu_doc_structre
+from agent_project.domains.knowledge.feishu_doc.structure.block_node import BlockNode
+from agent_project.domains.knowledge.feishu_doc.structure.block_type import BlockType
+from agent_project.domains.knowledge.feishu_doc.structure.code_language import CodeLanguage
 
 
 FIELDS = {

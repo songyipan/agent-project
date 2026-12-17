@@ -9,8 +9,8 @@ from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessa
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langgraph.checkpoint.memory import InMemorySaver
 
-from deal_pilot.agents.middlewares import ontology_context
-from deal_pilot.agents.tools import get_tools, ontology
+from agent_project.agents.middlewares import ontology_context
+from agent_project.agents.tools import get_tools, ontology
 
 
 def test_schema_is_refreshed_per_turn_and_only_injected_into_model_input(monkeypatch):

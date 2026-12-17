@@ -34,7 +34,7 @@ WORKDIR /sandbox_utils
 RUN uv init --bare --name sandbox-utils --python 3.13
 RUN uv add "aiobotocore==3.9.2"
 
-COPY src/deal_pilot/infra/storage/minio.py /sandbox_utils/minio.py
+COPY src/agent_project/infra/storage/minio.py /sandbox_utils/minio.py
 RUN uv run --locked python -c "from minio import MinIO"
 
 # 预建每个用户的记忆 Wiki；仅初始化镜像，不覆盖已有 /root 数据卷。

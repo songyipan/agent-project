@@ -10,14 +10,14 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from deal_pilot.core.contracts.card import _create_interaction_form
-from deal_pilot.infra.feishu.event import FeishuEvent
-from deal_pilot.workflows.interactive.ask_user import nodes
-from deal_pilot.workflows.interactive.ask_user.graph import factory
-from deal_pilot.workflows.interactive.ask_user.spec import spec
+from agent_project.core.contracts.card import _create_interaction_form
+from agent_project.infra.feishu.event import FeishuEvent
+from agent_project.workflows.interactive.ask_user import nodes
+from agent_project.workflows.interactive.ask_user.graph import factory
+from agent_project.workflows.interactive.ask_user.spec import spec
 
-handler = importlib.import_module("deal_pilot.interfaces.feishu.card.card_handler")
-validation = importlib.import_module("deal_pilot.interfaces.feishu.card.validation")
+handler = importlib.import_module("agent_project.interfaces.feishu.card.card_handler")
+validation = importlib.import_module("agent_project.interfaces.feishu.card.validation")
 INPUT = {
     "title": "确认部署方案",
     "description": "当前任务是部署演示环境，请选择部署位置；收到决断后继续准备方案。",
@@ -279,7 +279,7 @@ def test_invalid_form_resume_does_not_notify(external_services, values):
 
 
 def test_form_callback_error_then_success(monkeypatch, external_services):
-    from deal_pilot.infra.feishu.api import CardAPI
+    from agent_project.infra.feishu.api import CardAPI
 
     recorder, sender = external_services
     batch, update = AsyncMock(), AsyncMock()

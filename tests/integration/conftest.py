@@ -11,9 +11,9 @@ import pytest
 from aiobotocore.config import AioConfig
 from aiobotocore.session import get_session
 
-from deal_pilot.core.config.minio_settings import minio_settings
-from deal_pilot.core.config.sandbox_settings import sandbox_settings
-from deal_pilot.infra.storage.minio import MinIO
+from agent_project.core.config.minio_settings import minio_settings
+from agent_project.core.config.sandbox_settings import sandbox_settings
+from agent_project.infra.storage.minio import MinIO
 
 
 @dataclass

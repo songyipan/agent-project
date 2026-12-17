@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from deal_pilot.infra.nacos.nacos_schemas import RagConfig, RagImageParser
-from deal_pilot.domains.knowledge.feishu_doc.structure import image_parser
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_node import BlockNode
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_type import BlockType
+from agent_project.infra.nacos.nacos_schemas import RagConfig, RagImageParser
+from agent_project.domains.knowledge.feishu_doc.structure import image_parser
+from agent_project.domains.knowledge.feishu_doc.structure.block_node import BlockNode
+from agent_project.domains.knowledge.feishu_doc.structure.block_type import BlockType
 
 
 def node(content: str, kind: BlockType = BlockType.TEXT) -> BlockNode:

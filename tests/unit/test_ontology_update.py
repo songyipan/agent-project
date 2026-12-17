@@ -11,11 +11,11 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from deal_pilot.core.contracts.card import ApprovalInteraction
-from deal_pilot.infra.feishu.event import FeishuEvent
-from deal_pilot.workflows.interactive.ontology_update import nodes
-from deal_pilot.workflows.interactive.ontology_update.graph import factory, factory_with_trace
-from deal_pilot.workflows.interactive.ontology_update.spec import spec
+from agent_project.core.contracts.card import ApprovalInteraction
+from agent_project.infra.feishu.event import FeishuEvent
+from agent_project.workflows.interactive.ontology_update import nodes
+from agent_project.workflows.interactive.ontology_update.graph import factory, factory_with_trace
+from agent_project.workflows.interactive.ontology_update.spec import spec
 
 
 INPUT = {
@@ -535,7 +535,7 @@ def test_database_failure_propagates_without_completion(monkeypatch):
 
 
 def test_service_entry_traces_initial_run_and_both_resumes(monkeypatch):
-    wrapper = importlib.import_module("deal_pilot.infra.observability.trace_wrapper")
+    wrapper = importlib.import_module("agent_project.infra.observability.trace_wrapper")
     handlers = []
 
     class RecordingHandler(BaseCallbackHandler):
@@ -569,4 +569,4 @@ def test_service_entry_traces_initial_run_and_both_resumes(monkeypatch):
         assert all(item["langfuse_session_id"] == "ontology-update-test" for item in handler.metadata)
     update.assert_awaited_once_with(INPUT["sparql"])
     config = json.loads((Path(__file__).parents[2] / "langgraph.json").read_text())
-    assert config["graphs"]["ontology_update"] == "deal_pilot.workflows.interactive.ontology_update.graph:factory_with_trace"
+    assert config["graphs"]["ontology_update"] == "agent_project.workflows.interactive.ontology_update.graph:factory_with_trace"

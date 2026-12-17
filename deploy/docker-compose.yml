@@ -1,4 +1,4 @@
-name: deal-pilot
+name: agent-project
 services:
   langfuse-worker:
     image: docker.langfuse.com/langfuse/langfuse-worker:4

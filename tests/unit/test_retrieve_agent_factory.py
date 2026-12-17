@@ -13,15 +13,15 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-from deal_pilot.agents.base.agent_factory import AgentFactory
-from deal_pilot.agents.retrieve_agent import RetrieveAgentFactory, RetrieveResponse
-from deal_pilot.infra.nacos.nacos_schemas import AgentSpec, RagConfig
+from agent_project.agents.base.agent_factory import AgentFactory
+from agent_project.agents.retrieve_agent import RetrieveAgentFactory, RetrieveResponse
+from agent_project.infra.nacos.nacos_schemas import AgentSpec, RagConfig
 
-retrieval = importlib.import_module("deal_pilot.agents.retrieve_agent")
-factories = importlib.import_module("deal_pilot.agents.base.agent_factory")
-context = importlib.import_module("deal_pilot.agents.middlewares.retrieve_context")
-ontology_context = importlib.import_module("deal_pilot.agents.middlewares.ontology_context")
-nacos = importlib.import_module("deal_pilot.infra.nacos.nacos_agent_spec")
+retrieval = importlib.import_module("agent_project.agents.retrieve_agent")
+factories = importlib.import_module("agent_project.agents.base.agent_factory")
+context = importlib.import_module("agent_project.agents.middlewares.retrieve_context")
+ontology_context = importlib.import_module("agent_project.agents.middlewares.ontology_context")
+nacos = importlib.import_module("agent_project.infra.nacos.nacos_agent_spec")
 
 
 def test_retrieve_agent_structured_result_and_parent_delegation(monkeypatch):

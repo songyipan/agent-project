@@ -11,10 +11,10 @@ from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessa
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langgraph.checkpoint.memory import InMemorySaver
 
-from deal_pilot.agents.base.agent_factory import AgentFactory
-from deal_pilot.agents.main_agent import MainAgentFactory
-from deal_pilot.agents.retrieve_agent import RetrieveAgentFactory
-from deal_pilot.agents.middlewares import get_common_middlewares
+from agent_project.agents.base.agent_factory import AgentFactory
+from agent_project.agents.main_agent import MainAgentFactory
+from agent_project.agents.retrieve_agent import RetrieveAgentFactory
+from agent_project.agents.middlewares import get_common_middlewares
 
 
 @pytest.mark.parametrize("system", [None, "原始指令", SystemMessage(

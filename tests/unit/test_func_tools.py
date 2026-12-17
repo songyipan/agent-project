@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from deal_pilot.core.utils.func_tools import func_cache
+from agent_project.core.utils.func_tools import func_cache
 
 
 def test_sync_hit_and_parameter_keys():

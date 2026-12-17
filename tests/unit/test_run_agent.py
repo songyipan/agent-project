@@ -9,12 +9,12 @@ import pytest
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr
 
-from deal_pilot.core.config.agent_settings import AgentSettings
-from deal_pilot.core.contracts.card_status import CardStatus
-from deal_pilot.core.security import agent_token
-from deal_pilot.agents.runner import AgentStatus, run_agent
+from agent_project.core.config.agent_settings import AgentSettings
+from agent_project.core.contracts.card_status import CardStatus
+from agent_project.core.security import agent_token
+from agent_project.agents.runner import AgentStatus, run_agent
 
-runner = importlib.import_module("deal_pilot.agents.runner")
+runner = importlib.import_module("agent_project.agents.runner")
 
 
 def event(kind, *, run_id="model-1", node="model", namespace=None, **data):

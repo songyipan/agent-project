@@ -11,11 +11,11 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr, ValidationError
 
-from deal_pilot.infra.nacos.nacos_schemas import OntologyUpdateConfig, WorkflowConfig
-from deal_pilot.workflows.interactive.ontology_update import spec as ontology_spec
-from deal_pilot.domains.workflow_engine import service
-from deal_pilot.core.security.agent_token import verify_agent_token
-from deal_pilot.agents.tools import get_tools, workflow
+from agent_project.infra.nacos.nacos_schemas import OntologyUpdateConfig, WorkflowConfig
+from agent_project.workflows.interactive.ontology_update import spec as ontology_spec
+from agent_project.domains.workflow_engine import service
+from agent_project.core.security.agent_token import verify_agent_token
+from agent_project.agents.tools import get_tools, workflow
 
 
 INPUT = {

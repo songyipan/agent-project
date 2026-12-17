@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import JsonValue
 
-from deal_pilot.infra.feishu.api.models import DocxBlock
-from deal_pilot.domains.knowledge.feishu_doc.structure import image_parser
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_node import BlockNode
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_type import BlockType
-from deal_pilot.domains.knowledge.feishu_doc.structure.code_language import CodeLanguage
-from deal_pilot.domains.knowledge.feishu_doc.structure.tree_builder import build_tree
+from agent_project.infra.feishu.api.models import DocxBlock
+from agent_project.domains.knowledge.feishu_doc.structure import image_parser
+from agent_project.domains.knowledge.feishu_doc.structure.block_node import BlockNode
+from agent_project.domains.knowledge.feishu_doc.structure.block_type import BlockType
+from agent_project.domains.knowledge.feishu_doc.structure.code_language import CodeLanguage
+from agent_project.domains.knowledge.feishu_doc.structure.tree_builder import build_tree
 
 
 @pytest.fixture(autouse=True)

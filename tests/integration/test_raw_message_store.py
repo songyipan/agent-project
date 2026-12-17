@@ -11,14 +11,14 @@ import pytest
 from langchain_core.embeddings import Embeddings
 from pymilvus import AsyncMilvusClient
 
-from deal_pilot.core.config.milvus_settings import milvus_settings
-from deal_pilot.infra.nacos.nacos_schemas import RagConfig
-from deal_pilot.domains.memory.store import (
+from agent_project.core.config.milvus_settings import milvus_settings
+from agent_project.infra.nacos.nacos_schemas import RagConfig
+from agent_project.domains.memory.store import (
     MessageConflictError, MessageQueryError, RawMessageInput,
     add_messages, get_message, list_messages, search_messages,
 )
 
-store_module = importlib.import_module("deal_pilot.domains.memory.store.store")
+store_module = importlib.import_module("agent_project.domains.memory.store.store")
 
 
 class LocalEmbeddings(Embeddings):

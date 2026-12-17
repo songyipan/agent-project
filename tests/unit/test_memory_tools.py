@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from deal_pilot.agents.tools import get_tools
-from deal_pilot.domains.memory import tools
-from deal_pilot.domains.memory.store import MessagePage, MessageQueryError, MessageSearchPage
+from agent_project.agents.tools import get_tools
+from agent_project.domains.memory import tools
+from agent_project.domains.memory.store import MessagePage, MessageQueryError, MessageSearchPage
 
 CONFIG = {"configurable": {"langgraph_auth_user_id": "alice"}}
 

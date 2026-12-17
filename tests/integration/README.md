@@ -1,6 +1,6 @@
 # MinIO 与 Deploy 集成测试
 
-按 `src/deal_pilot/utils/minio.py` 的公开契约验收，不依赖实现细节，不 Mock S3 或 HTTP；图片辅助函数用例仅替换 Nacos 配置读取与 MinIO 连接配置。
+按 `src/agent_project/utils/minio.py` 的公开契约验收，不依赖实现细节，不 Mock S3 或 HTTP；图片辅助函数用例仅替换 Nacos 配置读取与 MinIO 连接配置。
 Deploy 的远程用例需要同时准备真实 MinIO 和具有上传依赖的 OpenSandbox 镜像后验收。
 目录按要求保留拼写 `tests/intergrations`，Makefile 命令为 `test-integrations`。
 
@@ -121,17 +121,17 @@ Deploy 的远程用例需要同时准备真实 MinIO 和具有上传依赖的 Op
 - `OPEN_SANDBOX_DOMAIN`、`OPEN_SANDBOX_API_KEY`。
 - `DEPLOY_SANDBOX_IMAGE`，须使用项目 `docker/sandbox/Dockerfile` 构建的镜像。
   当前工具使用镜像内 `/sandbox_utils` 的 uv、aiobotocore 和 MinIO 客户端。
-  可手动构建：`docker build -t deal-pilot-sandbox:deploy-it -f docker/sandbox/Dockerfile .`。
+  可手动构建：`docker build -t agent-project-sandbox:deploy-it -f docker/sandbox/Dockerfile .`。
   构建会下载基础镜像和依赖，并在本机保存新镜像，不启动服务或挂载业务数据卷；
   学生执行同一命令即可准备。测试不会自动构建镜像。
 
 ```sh
-MINIO_INTEGRATION=1 DEPLOY_INTEGRATION=1 DEPLOY_SANDBOX_IMAGE=deal-pilot-sandbox:deploy-it uv run pytest -q tests/intergrations/test_deploy.py
+MINIO_INTEGRATION=1 DEPLOY_INTEGRATION=1 DEPLOY_SANDBOX_IMAGE=agent-project-sandbox:deploy-it uv run pytest -q tests/intergrations/test_deploy.py
 ```
 
 只设置 `MINIO_INTEGRATION=1`（包括现有 `make test-integrations`）不会创建沙箱。
 要通过 Makefile 同时验收两者，使用
-`DEPLOY_INTEGRATION=1 DEPLOY_SANDBOX_IMAGE=deal-pilot-sandbox:deploy-it make test-integrations`。
+`DEPLOY_INTEGRATION=1 DEPLOY_SANDBOX_IMAGE=agent-project-sandbox:deploy-it make test-integrations`。
 缺少必要配置会失败；未启用时跳过远程场景，工具参数 schema 检查仍可本地运行。
 
 ### 数据影响、回滚与覆盖边界
@@ -170,7 +170,7 @@ MILVUS_INTEGRATION=1 .venv/bin/pytest -q tests/intergrations/test_raw_message_st
 测试不会修改服务配置或启动/重启容器，只操作随机 `raw_message_it_*` 数据库并清理。
 验证完整消息读写、重复/冲突、用户隔离、自由过滤、列表/混合搜索分页、超过 64 KiB 的原文和重新初始化；
 Nacos/Embedding 使用替身，不代表真实模型或 Agent 联调。
-部署前提与配置影响见 `src/deal_pilot/rag/store/raw_message/README.md`。
+部署前提与配置影响见 `src/agent_project/rag/store/raw_message/README.md`。
 
 飞书 Schema 与标题回填测试如下：
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-# Deal Pilot · Enterprise Out-of-the-Box AI Agent Project Template
+# Agent-Project · Enterprise Out-of-the-Box AI Agent Project Template
 
 **A Production-Grade, Multi-Agent Architecture & Ready-to-Ship Boilerplate for Enterprise AI Applications**
 
@@ -20,7 +20,7 @@
 
 ## Overview
 
-**Deal Pilot** is a production-ready, **enterprise-grade AI Agent project template and reference architecture**. Designed far beyond toy demos, it provides a complete, batteries-included engineering foundation out of the box: a **strict 5-layer modular monolith architecture**, **multi-agent orchestration with centralized dynamic governance**, a **hierarchical long-term memory system**, **structured hybrid RAG + semantic ontology reasoning**, **non-blocking Human-in-the-Loop (HITL) workflows**, **per-user container sandboxes**, **enterprise IM streaming integration**, and **automated benchmark evaluation**.
+**Agent-Project** is a production-ready, **enterprise-grade AI Agent project template and reference architecture**. Designed far beyond toy demos, it provides a complete, batteries-included engineering foundation out of the box: a **strict 5-layer modular monolith architecture**, **multi-agent orchestration with centralized dynamic governance**, a **hierarchical long-term memory system**, **structured hybrid RAG + semantic ontology reasoning**, **non-blocking Human-in-the-Loop (HITL) workflows**, **per-user container sandboxes**, **enterprise IM streaming integration**, and **automated benchmark evaluation**.
 
 Whether you are building an enterprise sales copilot, internal operations assistant, knowledge retrieval platform, or complex approval automation, you can clone this template, configure your environment, and ship production agents immediately.
 
@@ -104,7 +104,7 @@ flowchart TD
 │   ├── skills/                          # Agent Skill source files & packaged bundle
 │   ├── ontology/demo.ttl                # Sample RDF/OWL ontology definition
 │   └── fixtures/                        # Sample enterprise docs, eval CSVs & business leads
-├── src/deal_pilot/
+├── src/agent_project/
 │   ├── core/                            # [L1] config/ · security/ · context.py · contracts/ · utils/
 │   ├── infra/                           # [L2] nacos/ · llm/ · feishu/ · storage/ · sandbox/ · graphdb/ · observability/
 │   ├── domains/                         # [L3] knowledge/feishu_doc/ · memory/ · workflow_engine/
@@ -192,13 +192,13 @@ make debug
 Built for clean customization without touching the core framework:
 
 1. **Add a New Agent**
-   - Subclass `AgentFactory` under `src/deal_pilot/agents/` and override `get_business_middlewares()`, `get_response_format()`, or `get_state_schema()`.
+   - Subclass `AgentFactory` under `src/agent_project/agents/` and override `get_business_middlewares()`, `get_response_format()`, or `get_state_schema()`.
    - Register the graph entrypoint in `langgraph.json` (and add to `_AGENT_FACTORIES` in `agents/base/agent_factory.py` if delegatable as a sub-agent).
    - Publish its `AgentSpec` and system prompt to Nacos (see `assets/nacos/` for examples).
 2. **Add a New Tool**
-   - Implement an async `@tool` under `src/deal_pilot/agents/tools/` and register it in `agents/tools/__init__.py`. Enable it per agent dynamically via Nacos.
+   - Implement an async `@tool` under `src/agent_project/agents/tools/` and register it in `agents/tools/__init__.py`. Enable it per agent dynamically via Nacos.
 3. **Add a New HITL Workflow**
-   - Create `state.py`, `nodes.py`, `graph.py`, and `spec.py` under `src/deal_pilot/workflows/interactive/<name>/`.
+   - Create `state.py`, `nodes.py`, `graph.py`, and `spec.py` under `src/agent_project/workflows/interactive/<name>/`.
    - Register the `WorkflowSpec` in `domains/workflow_engine/registry.py` and expose it in `langgraph.json` to inherit execution locks, card deduplication, form validation, and status tracking automatically.
 4. **Build Container Images**
    ```bash
@@ -231,5 +231,5 @@ make test-benchmark DS=retrieve
 ## Security & Engineering Conventions
 
 - **Secret Hygiene**: `.env` and `deploy/milvus/user.yaml` are gitignored; never commit live credentials or tokens.
-- **Trusted Identity Boundary**: User identity is always resolved from verified JWT auth context (`deal_pilot.core.context.get_user_id`). Sandbox volumes, storage prefixes, and memory queries strictly isolate tenants and never trust model-supplied user IDs.
+- **Trusted Identity Boundary**: User identity is always resolved from verified JWT auth context (`agent_project.core.context.get_user_id`). Sandbox volumes, storage prefixes, and memory queries strictly isolate tenants and never trust model-supplied user IDs.
 - **Module-Level `AGENTS.md`**: Key layers and subsystems include concise `AGENTS.md` specs to guide both human engineers and coding agents.

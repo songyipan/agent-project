@@ -10,8 +10,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr
 
-from deal_pilot.domains.workflow_engine import service
-from deal_pilot.core.security.agent_token import verify_agent_token
+from agent_project.domains.workflow_engine import service
+from agent_project.core.security.agent_token import verify_agent_token
 
 
 @pytest.fixture

@@ -8,18 +8,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from deal_pilot.interfaces.feishu.card.validation import validate_callback
-from deal_pilot.interfaces.feishu.card.update import update_card, update_error
-from deal_pilot.core.contracts.card import (
+from agent_project.interfaces.feishu.card.validation import validate_callback
+from agent_project.interfaces.feishu.card.update import update_card, update_error
+from agent_project.core.contracts.card import (
     FORM_SUBMIT_ID, INTERACTION_ERROR_ID, INTERACTION_ID, SELECT_SUBMIT_ID,
     ApprovalInteraction, FormField, FormInteraction, SingleSelectInteraction, SelectOption, append_interaction,
     _create_interaction_form,
 )
-from deal_pilot.infra.feishu.api import Card, CardAPI, MessageAPI
-from deal_pilot.infra.feishu.event.models import FeishuEvent, decode_event
+from agent_project.infra.feishu.api import Card, CardAPI, MessageAPI
+from agent_project.infra.feishu.event.models import FeishuEvent, decode_event
 from pydantic import JsonValue
 
-handler_module = importlib.import_module("deal_pilot.interfaces.feishu.card.card_handler")
+handler_module = importlib.import_module("agent_project.interfaces.feishu.card.card_handler")
 
 
 def make_event(body: dict[str, JsonValue]) -> FeishuEvent:

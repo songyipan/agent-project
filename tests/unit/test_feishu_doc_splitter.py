@@ -5,11 +5,11 @@ from bs4 import BeautifulSoup
 from langchain_core.documents import Document
 import pytest
 
-from deal_pilot.domains.knowledge.feishu_doc.loader.feishu_doc_loader import load_feishu_doc_structre
-from deal_pilot.domains.knowledge.feishu_doc.loader.rendering import title_prefix
-from deal_pilot.domains.knowledge.feishu_doc.splitter.feishu_doc_splitter import split_feishu_doc
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_node import BlockNode
-from deal_pilot.domains.knowledge.feishu_doc.structure.block_type import BlockType
+from agent_project.domains.knowledge.feishu_doc.loader.feishu_doc_loader import load_feishu_doc_structre
+from agent_project.domains.knowledge.feishu_doc.loader.rendering import title_prefix
+from agent_project.domains.knowledge.feishu_doc.splitter.feishu_doc_splitter import split_feishu_doc
+from agent_project.domains.knowledge.feishu_doc.structure.block_node import BlockNode
+from agent_project.domains.knowledge.feishu_doc.structure.block_type import BlockType
 
 
 def document(

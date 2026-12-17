@@ -12,15 +12,15 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import JsonValue, ValidationError
 
-from deal_pilot.agents.proposal_info_agent import (
+from agent_project.agents.proposal_info_agent import (
     ProposalData, ProposalInfoAgentFactory, ProposalInfoResponse, ProposalQuestion,
 )
-from deal_pilot.agents.retrieve_agent import RetrieveAgentFactory
-from deal_pilot.infra.nacos.nacos_schemas import AgentSpec
-from deal_pilot.core.contracts.card import FormField, FormInteraction, SelectOption
+from agent_project.agents.retrieve_agent import RetrieveAgentFactory
+from agent_project.infra.nacos.nacos_schemas import AgentSpec
+from agent_project.core.contracts.card import FormField, FormInteraction, SelectOption
 
-factories = importlib.import_module("deal_pilot.agents.base.agent_factory")
-retrieve = importlib.import_module("deal_pilot.agents.retrieve_agent")
+factories = importlib.import_module("agent_project.agents.base.agent_factory")
+retrieve = importlib.import_module("agent_project.agents.retrieve_agent")
 
 
 class ToolModel(FakeMessagesListChatModel):

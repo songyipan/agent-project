@@ -14,9 +14,9 @@ from unittest.mock import AsyncMock
 import pytest
 from botocore.exceptions import ClientError
 
-from deal_pilot.infra.storage.minio import CacheStrategy, ContentTypeStrategy, UploadDirResult
-from deal_pilot.infra.nacos.nacos_schemas import RagConfig, RagImageParser
-from deal_pilot.domains.knowledge.feishu_doc.structure import image_parser
+from agent_project.infra.storage.minio import CacheStrategy, ContentTypeStrategy, UploadDirResult
+from agent_project.infra.nacos.nacos_schemas import RagConfig, RagImageParser
+from agent_project.domains.knowledge.feishu_doc.structure import image_parser
 
 
 def live_test(test):

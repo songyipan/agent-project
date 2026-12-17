@@ -15,7 +15,7 @@ EXPERIMENT_NAME_PREFIX = "实验数据集:"
 def test_benchmark_regression():
     # Langfuse SDK 和模型客户端会从进程环境读取配置，需在导入项目模块前加载。
     load_dotenv(Path(__file__).resolve().parents[2] / ".env")
-    from deal_pilot.evals.benchmark import run_all_benchmarks, run_benchmark
+    from agent_project.evals.benchmark import run_all_benchmarks, run_benchmark
 
     dataset_name = os.environ.get("BENCHMARK_DATASET", "").strip()
     assert dataset_name, "请运行 make test-benchmark DS=all 或 DS=<数据集名称>"
@@ -43,7 +43,7 @@ def test_benchmark_regression():
 
 
 def _summarize_benchmark_result(dataset_name, result):
-    from deal_pilot.evals.dataset import get_items
+    from agent_project.evals.dataset import get_items
 
     items = get_items(dataset_name)
     scores = {e.name: [] for row in result.item_results for e in row.evaluations}

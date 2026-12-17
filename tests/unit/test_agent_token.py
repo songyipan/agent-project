@@ -7,9 +7,9 @@ import pytest
 from langgraph_sdk import Auth
 from pydantic import SecretStr
 
-from deal_pilot.core.config.agent_settings import AgentSettings
-from deal_pilot.core.security import agent_token
-from deal_pilot.core.security.auth import authenticate, authorization, on_assistants, on_store
+from agent_project.core.config.agent_settings import AgentSettings
+from agent_project.core.security import agent_token
+from agent_project.core.security.auth import authenticate, authorization, on_assistants, on_store
 
 SECRET = "unit-test-secret-" * 3
 
@@ -32,7 +32,7 @@ def test_authentication_returns_identity_without_permissions():
 
 @pytest.mark.parametrize("change", ["expired", "signature", "audience", "issuer", "missing_exp", "empty_subject", "algorithm"])
 def test_invalid_tokens_are_rejected(change):
-    claims = jwt.decode(agent_token.create_agent_token("u"), SECRET, algorithms=["HS256"], audience="deal-pilot-agent")
+    claims = jwt.decode(agent_token.create_agent_token("u"), SECRET, algorithms=["HS256"], audience="agent-project-agent")
     key = SECRET
     algorithm = "HS256"
     if change == "expired":
@@ -151,7 +151,7 @@ def test_benchmark_uses_signed_identity(monkeypatch):
         get_current_observation_id=lambda: "span-id",
     )
     monkeypatch.setattr(langfuse, "get_client", lambda: tracing)
-    shared = importlib.import_module("deal_pilot.evals.evaluators.shared")
+    shared = importlib.import_module("agent_project.evals.evaluators.shared")
     monkeypatch.setattr(shared, "langfuse", tracing)
     monkeypatch.setattr(shared, "benchmark_settings", SimpleNamespace(
         agent_server="http://agent.test", user_id="benchmark-user",

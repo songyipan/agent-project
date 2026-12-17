@@ -9,14 +9,14 @@ from uuid import uuid4
 import pytest
 from pymilvus import AsyncMilvusClient, CollectionSchema
 
-from deal_pilot.core.config.milvus_settings import milvus_settings
-from deal_pilot.infra.nacos.nacos_schemas import RagConfig
-from deal_pilot.domains.knowledge.feishu_doc.store.index_params import create_dense_index_params, create_sparse_index_params
-from deal_pilot.domains.knowledge.feishu_doc.store.schema import create_schema
-from deal_pilot.domains.knowledge.feishu_doc.store.sync_schema import sync_schema
+from agent_project.core.config.milvus_settings import milvus_settings
+from agent_project.infra.nacos.nacos_schemas import RagConfig
+from agent_project.domains.knowledge.feishu_doc.store.index_params import create_dense_index_params, create_sparse_index_params
+from agent_project.domains.knowledge.feishu_doc.store.schema import create_schema
+from agent_project.domains.knowledge.feishu_doc.store.sync_schema import sync_schema
 
-init_module = importlib.import_module('deal_pilot.domains.knowledge.feishu_doc.store.init_store')
-backfill_module = importlib.import_module('deal_pilot.domains.knowledge.feishu_doc.store.backfill_space_titles')
+init_module = importlib.import_module('agent_project.domains.knowledge.feishu_doc.store.init_store')
+backfill_module = importlib.import_module('agent_project.domains.knowledge.feishu_doc.store.backfill_space_titles')
 
 
 def sample_row(index):

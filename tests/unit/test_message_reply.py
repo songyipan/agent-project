@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 
-from deal_pilot.core.contracts.card import CONTENT_ID, STATUS_ID
-from deal_pilot.agents.runner import AgentOutput, AgentStatus
+from agent_project.core.contracts.card import CONTENT_ID, STATUS_ID
+from agent_project.agents.runner import AgentOutput, AgentStatus
 
-reply_module = importlib.import_module("deal_pilot.interfaces.feishu.message.reply")
-runner = importlib.import_module("deal_pilot.agents.runner")
+reply_module = importlib.import_module("agent_project.interfaces.feishu.message.reply")
+runner = importlib.import_module("agent_project.agents.runner")
 
 
 @pytest.fixture
@@ -249,7 +249,7 @@ def test_normal_finish_failure_is_not_hidden(boundary):
 
 
 def test_reply_passes_attachment_blocks_as_user_message(boundary):
-    from deal_pilot.interfaces.feishu.message.content import build_content_blocks
+    from agent_project.interfaces.feishu.message.content import build_content_blocks
 
     blocks = build_content_blocks("请检查", [{
         "original_name": "需求.pdf", "sandbox_path": "/root/uploads/unique.pdf",

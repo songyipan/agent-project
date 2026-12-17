@@ -10,16 +10,16 @@ import pytest
 from pydantic import ValidationError
 from pymilvus.exceptions import MilvusException
 
-from deal_pilot.infra.nacos.nacos_schemas import RagConfig, RagStoreConfig
-from deal_pilot.domains.memory.store import (
+from agent_project.infra.nacos.nacos_schemas import RagConfig, RagStoreConfig
+from agent_project.domains.memory.store import (
     MessageConflictError, MessageQueryError, RawMessageInput,
     add_messages, get_message, list_messages, search_messages,
 )
-from deal_pilot.domains.memory.store.query import normalize_filter, scoped_filter
-from deal_pilot.domains.memory.store.service import extract_text
-from deal_pilot.domains.memory.store.store import MessageStore
+from agent_project.domains.memory.store.query import normalize_filter, scoped_filter
+from agent_project.domains.memory.store.service import extract_text
+from agent_project.domains.memory.store.store import MessageStore
 
-service = importlib.import_module("deal_pilot.domains.memory.store.service")
+service = importlib.import_module("agent_project.domains.memory.store.service")
 
 
 def message(id="m1", **changes):

@@ -9,11 +9,11 @@ import pytest
 from langgraph_sdk.client import LangGraphClient
 from pydantic import SecretStr, ValidationError
 
-from deal_pilot.workflows.interactive.ontology_update.spec import spec
-from deal_pilot.domains.workflow_engine import service
-from deal_pilot.domains.workflow_engine.spec import WorkflowSpec
-from deal_pilot.core.security.agent_token import verify_agent_token
-from deal_pilot.agents.tools import get_tools, workflow
+from agent_project.workflows.interactive.ontology_update.spec import spec
+from agent_project.domains.workflow_engine import service
+from agent_project.domains.workflow_engine.spec import WorkflowSpec
+from agent_project.core.security.agent_token import verify_agent_token
+from agent_project.agents.tools import get_tools, workflow
 
 
 INPUT = {
@@ -189,7 +189,7 @@ def test_duplicate_roles_are_one_item_and_resume_does_not_add_records(server):
         })
         page = await service.list_workflows("ou_a")
         assert len(page["items"]) == 1
-        from deal_pilot.infra.feishu.event import FeishuEvent
+        from agent_project.infra.feishu.event import FeishuEvent
         event = FeishuEvent("card.action.trigger", "event-1", {"event": {"action": {"value": {
             "kind": "approval", "decision": "approve", "payload": {"interrupt_id": "i-1"},
         }}}})

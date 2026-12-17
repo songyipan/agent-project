@@ -2,14 +2,14 @@
 
 ## 适用范围与职责
 
-本文件适用于 `src` 下的源码。在根目录指令基础上补充 Python 实现约定；包内职责见 `deal_pilot/AGENTS.md`，具体行为见各模块指令。
+本文件适用于 `src` 下的源码。在根目录指令基础上补充 Python 实现约定；包内职责见 `agent_project/AGENTS.md`，具体行为见各模块指令。
 
 ## 导入与类型
 
-- 通过 `deal_pilot...` 包路径导入，不通过修改 `sys.path` 或复制实现来跨模块调用。
+- 通过 `agent_project...` 包路径导入，不通过修改 `sys.path` 或复制实现来跨模块调用。
 - 项目使用 Python 3.13，已有 `type` 别名和泛型函数语法；不要按更旧的 Python 版本判断这些语法无效。
 - 新增函数为参数和返回值标注准确类型；配置、工具输入和结构化评分优先沿用 Pydantic 模型，避免重复定义同一契约。
-- `deal_pilot/py.typed` 是包的类型标记，应保留。第三方类型不完整时局部处理，避免大范围引入 `Any` 或 `type: ignore`。
+- `agent_project/py.typed` 是包的类型标记，应保留。第三方类型不完整时局部处理，避免大范围引入 `Any` 或 `type: ignore`。
 
 ## 异步、异常与资源
 

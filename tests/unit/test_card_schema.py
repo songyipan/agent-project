@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from deal_pilot.core.contracts.card import (
+from agent_project.core.contracts.card import (
     CONTENT_ID,
     INTERACTION_ERROR_ID,
     INTERACTION_ID,

@@ -18,8 +18,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.runtime import ExecutionInfo, Runtime
 from langgraph.types import Command, Overwrite
 
-from deal_pilot.domains.memory import middleware as module
-from deal_pilot.agents.middlewares.structured_message import structured_message
+from agent_project.domains.memory import middleware as module
+from agent_project.agents.middlewares.structured_message import structured_message
 
 
 @pytest.fixture
@@ -358,9 +358,9 @@ def test_token_threshold_uses_latest_usage_and_estimates_when_missing():
 
 
 def test_main_agent_mounts_memory_with_single_json_envelope(monkeypatch, saved_batches, read_index):
-    from deal_pilot.agents.main_agent import MainAgentFactory
-    from deal_pilot.agents.memory_agent import MemoryAgentFactory
-    from deal_pilot.agents.middlewares import ontology_context
+    from agent_project.agents.main_agent import MainAgentFactory
+    from agent_project.agents.memory_agent import MemoryAgentFactory
+    from agent_project.agents.middlewares import ontology_context
 
     monkeypatch.setattr(ontology_context, 'execute_sparql', AsyncMock(return_value={'results': {'bindings': []}}))
     calls = []

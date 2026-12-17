@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 from pymilvus import DataType
 
-from deal_pilot.domains.knowledge.feishu_doc.store.schema import create_schema
-from deal_pilot.domains.knowledge.feishu_doc.store.sync_schema import sync_schema
+from agent_project.domains.knowledge.feishu_doc.store.schema import create_schema
+from agent_project.domains.knowledge.feishu_doc.store.sync_schema import sync_schema
 
-backfill_module = importlib.import_module('deal_pilot.domains.knowledge.feishu_doc.store.backfill_space_titles')
+backfill_module = importlib.import_module('agent_project.domains.knowledge.feishu_doc.store.backfill_space_titles')
 
 
 def client_for(schema):
@@ -120,7 +120,7 @@ def test_backfill_propagates_service_failure(monkeypatch):
 
 
 def test_new_document_metadata_contains_space_title(monkeypatch):
-    nodes = importlib.import_module('deal_pilot.workflows.pipelines.feishu_doc_index.document_index.nodes')
+    nodes = importlib.import_module('agent_project.workflows.pipelines.feishu_doc_index.document_index.nodes')
     monkeypatch.setattr(nodes, 'WikiAPI', lambda: SimpleNamespace(get_space=AsyncMock(return_value=SimpleNamespace(name='产品知识库'))))
     state = {
         'node': SimpleNamespace(space_id='s1', node_token='n1', title='产品', obj_token='d1', parent_node_token=None, url='https://www.feishu.cn/wiki/n1'),

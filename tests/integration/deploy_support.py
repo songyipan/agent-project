@@ -24,12 +24,12 @@ from langgraph.store.memory import InMemoryStore
 from opensandbox import Sandbox
 from opensandbox.config import ConnectionConfig
 
-from deal_pilot.infra.sandbox.backend import SandboxBackend
-from deal_pilot.infra.nacos.nacos_schemas import OpenSandboxConfig
-from deal_pilot.core.config.minio_settings import MinioSettings
-from deal_pilot.core.config.sandbox_settings import sandbox_settings
-from deal_pilot.infra.sandbox import client as sandbox_utils
-from deal_pilot.infra.storage.minio import MinIO
+from agent_project.infra.sandbox.backend import SandboxBackend
+from agent_project.infra.nacos.nacos_schemas import OpenSandboxConfig
+from agent_project.core.config.minio_settings import MinioSettings
+from agent_project.core.config.sandbox_settings import sandbox_settings
+from agent_project.infra.sandbox import client as sandbox_utils
+from agent_project.infra.storage.minio import MinIO
 
 _IN_DEPLOY = ContextVar("deploy_integration_call", default=False)
 
@@ -118,7 +118,7 @@ for name in {parents!r}:
             await self.users[user_id].files.write_file(path, data)
 
     async def invoke(self, user_id, **args):
-        module = importlib.import_module("deal_pilot.agents.tools.deploy")
+        module = importlib.import_module("agent_project.agents.tools.deploy")
         graph = StateGraph(MessagesState)
         graph.add_node("tools", ToolNode([module.deploy], handle_tool_errors=False))
         graph.add_edge(START, "tools")
@@ -174,10 +174,10 @@ def live_deploy_test(test):
                 minio = await stack.enter_async_context(kwargs["deploy_env"].connect())
                 bucket = await minio.private_bucket()
                 # 测试仅在进程内替换部署模块专用桶，不修改生产设置。
-                config_module = importlib.import_module("deal_pilot.core.config.minio_settings")
-                tool_module = importlib.import_module("deal_pilot.agents.tools.deploy")
+                config_module = importlib.import_module("agent_project.core.config.minio_settings")
+                tool_module = importlib.import_module("agent_project.agents.tools.deploy")
                 settings = MinioSettings(**config_module.minio_settings.model_dump())
-                backend_module = importlib.import_module("deal_pilot.infra.sandbox.backend")
+                backend_module = importlib.import_module("agent_project.infra.sandbox.backend")
 
                 async def sandbox_config(name, schema):
                     assert name == "sandbox_config" and schema is OpenSandboxConfig

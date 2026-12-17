@@ -10,12 +10,12 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-from deal_pilot.agents.delivery_agent import DeliveryAgentFactory, DeliveryResponse
-from deal_pilot.agents.main_agent import MainAgentFactory
-from deal_pilot.infra.nacos.nacos_schemas import AgentSpec
+from agent_project.agents.delivery_agent import DeliveryAgentFactory, DeliveryResponse
+from agent_project.agents.main_agent import MainAgentFactory
+from agent_project.infra.nacos.nacos_schemas import AgentSpec
 
-factories = importlib.import_module("deal_pilot.agents.base.agent_factory")
-delivery = importlib.import_module("deal_pilot.agents.delivery_agent")
+factories = importlib.import_module("agent_project.agents.base.agent_factory")
+delivery = importlib.import_module("agent_project.agents.delivery_agent")
 
 
 def response(status="completed", *, deployed=False):
